@@ -8,10 +8,16 @@ export interface Conversation {
   updated_at: string;
 }
 
+/** A source of an answer: a meeting moment, or a document with its page or section. */
 export interface Citation {
-  meeting_id: string;
-  meeting_title: string;
-  at_ms: number;
+  type?: 'meeting' | 'document';
+  meeting_id?: string | null;
+  meeting_title?: string | null;
+  at_ms?: number | null;
+  document_id?: string | null;
+  document_title?: string | null;
+  page?: number | null;
+  locator?: string | null;
 }
 
 export type MessageStatus = 'streaming' | 'done' | 'failed';

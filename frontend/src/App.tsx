@@ -9,6 +9,8 @@ import SignInPage from './features/auth/SignInPage';
 import AskPage from './features/ask/AskPage';
 import CalendarPage from './features/calendar/CalendarPage';
 import ConnectionsPage from './features/connections/ConnectionsPage';
+import DocumentPage from './features/documents/DocumentPage';
+import DocumentsPage from './features/documents/DocumentsPage';
 import DesktopPage from './features/desktop/DesktopPage';
 import FollowUpsPage from './features/follow-ups/FollowUpsPage';
 import FoldersPage from './features/folders/FoldersPage';
@@ -31,6 +33,8 @@ export default function App() {
               <Route path="/meetings" element={<MeetingsPage />} />
               <Route path="/meetings/:id" element={<MeetingPage />} />
               <Route path="/ask" element={<AskPage />} />
+              <Route path="/documents" element={<DocumentsPage />} />
+              <Route path="/documents/:id" element={<DocumentPage />} />
               <Route path="/live" element={<LivePage />} />
               <Route path="/follow-ups" element={<FollowUpsPage />} />
               <Route path="/week" element={<WeekPage />} />

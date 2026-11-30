@@ -172,7 +172,8 @@ class Job(OrgBase):
     __tablename__ = "jobs"
     __table_args__ = (
         CheckConstraint(
-            "kind IN ('decode', 'transcribe', 'recap', 'index', 'cleanup')", name="kind"
+            "kind IN ('decode', 'transcribe', 'recap', 'index', 'cleanup', 'index_document')",
+            name="kind",
         ),
         CheckConstraint("state IN ('queued', 'running', 'succeeded', 'failed')", name="state"),
         Index("ix_jobs_state_run_after", "state", "run_after"),
@@ -183,10 +184,20 @@ class Job(OrgBase):
             unique=True,
             postgresql_where=text("state IN ('queued', 'running')"),
         ),
+        Index(
+            "uq_jobs_active_document_kind",
+            "document_id",
+            "kind",
+            unique=True,
+            postgresql_where=text("state IN ('queued', 'running')"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     meeting_id: Mapped[uuid.UUID | None] = _meeting_fk(nullable=True)
+    document_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE")
+    )
     kind: Mapped[str] = mapped_column(Text, nullable=False)
     state: Mapped[str] = mapped_column(Text, server_default="queued", nullable=False)
     attempts: Mapped[int] = mapped_column(Integer, server_default="0", nullable=False)
@@ -225,19 +236,55 @@ class Vector(UserDefinedType[list[float]]):
         return "vector"
 
 
+class Document(OrgBase):
+    __tablename__ = "documents"
+    __table_args__ = (
+        CheckConstraint("visibility IN ('private', 'org')", name="visibility"),
+        CheckConstraint("status IN ('processing', 'ready', 'failed')", name="status"),
+        Index("ix_documents_owner_id", "owner_id"),
+        Index("ix_documents_created_at_id", text("created_at DESC"), text("id DESC")),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    filename: Mapped[str] = mapped_column(Text, nullable=False)
+    mime_type: Mapped[str | None] = mapped_column(Text)
+    size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    storage_key: Mapped[str] = mapped_column(Text, nullable=False)
+    owner_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    visibility: Mapped[str] = mapped_column(Text, server_default="private", nullable=False)
+    status: Mapped[str] = mapped_column(Text, server_default="processing", nullable=False)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()
+
+
 class SearchChunk(OrgBase):
     __tablename__ = "search_chunks"
     __table_args__ = (
         UniqueConstraint("meeting_id", "seq"),
+        UniqueConstraint("document_id", "seq"),
+        CheckConstraint(
+            "(source_type = 'meeting' AND meeting_id IS NOT NULL AND document_id IS NULL "
+            "AND start_ms IS NOT NULL AND end_ms IS NOT NULL) OR "
+            "(source_type = 'document' AND document_id IS NOT NULL AND meeting_id IS NULL)",
+            name="source",
+        ),
         Index("ix_search_chunks_tsv", "tsv", postgresql_using="gin"),
         Index("ix_search_chunks_meeting_id", "meeting_id"),
+        Index("ix_search_chunks_document_id", "document_id"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
-    meeting_id: Mapped[uuid.UUID] = _meeting_fk()
+    source_type: Mapped[str] = mapped_column(Text, server_default="meeting", nullable=False)
+    meeting_id: Mapped[uuid.UUID | None] = _meeting_fk(nullable=True)
+    document_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE")
+    )
     seq: Mapped[int] = mapped_column(Integer, nullable=False)
-    start_ms: Mapped[int] = mapped_column(Integer, nullable=False)
-    end_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    start_ms: Mapped[int | None] = mapped_column(Integer)
+    end_ms: Mapped[int | None] = mapped_column(Integer)
+    page: Mapped[int | None] = mapped_column(Integer)
     text: Mapped[str] = mapped_column(Text, nullable=False)
     tsv: Mapped[str | None] = mapped_column(
         TSVECTOR, Computed("to_tsvector('simple', text)", persisted=True), deferred=True
@@ -287,17 +334,27 @@ class Citation(OrgBase):
     __table_args__ = (
         Index("ix_citations_message_id", "message_id"),
         Index("ix_citations_meeting_id", "meeting_id"),
+        Index("ix_citations_document_id", "document_id"),
+        CheckConstraint(
+            "(meeting_id IS NOT NULL AND document_id IS NULL) OR "
+            "(meeting_id IS NULL AND document_id IS NOT NULL)",
+            name="source",
+        ),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     message_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("messages.id", ondelete="CASCADE"), nullable=False
     )
-    meeting_id: Mapped[uuid.UUID] = _meeting_fk()
+    meeting_id: Mapped[uuid.UUID | None] = _meeting_fk(nullable=True)
+    document_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE")
+    )
     chunk_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("search_chunks.id", ondelete="SET NULL")
     )
     at_ms: Mapped[int | None] = mapped_column(Integer)
+    page: Mapped[int | None] = mapped_column(Integer)
     seq: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()

@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     storage_dir: str = "./data/recordings"
     max_upload_mb: float = 500
     allowed_upload_extensions: str = "mp3,m4a,wav,mp4,webm,ogg,mov"
+    max_document_mb: float = 20
+    allowed_document_extensions: str = "txt,md,pdf,docx"
     ffmpeg_path: str = "ffmpeg"
     ffprobe_path: str = "ffprobe"
     decode_timeout_seconds: float = 1800
@@ -55,6 +57,11 @@ class Settings(BaseSettings):
     @property
     def upload_extensions(self) -> frozenset[str]:
         parts = (p.strip().lower().lstrip(".") for p in self.allowed_upload_extensions.split(","))
+        return frozenset(p for p in parts if p)
+
+    @property
+    def document_extensions(self) -> frozenset[str]:
+        parts = (p.strip().lower().lstrip(".") for p in self.allowed_document_extensions.split(","))
         return frozenset(p for p in parts if p)
 
     @model_validator(mode="after")

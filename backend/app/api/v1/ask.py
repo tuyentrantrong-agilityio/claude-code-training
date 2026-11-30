@@ -75,7 +75,11 @@ async def delete_conversation(conversation_id: uuid.UUID, current: CsrfSession) 
 
 
 async def _answer(
-    schema: str, conversation_id: uuid.UUID, scope: uuid.UUID | None, question: str
+    schema: str,
+    user_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    scope: uuid.UUID | None,
+    question: str,
 ) -> AsyncIterator[str]:
     """Stream the answer. The answer is stored (and committed) before the last events."""
     chunks: list[ask.RetrievedChunk] = []
@@ -83,7 +87,7 @@ async def _answer(
     raw = ""
     async with tenant_session(schema) as session:
         try:
-            chunks = await ask.search(session, question, scope)
+            chunks = await ask.search(session, question, user_id, scope)
             if not chunks:
                 raw = ask.not_found_text(scope is not None)
                 yield _sse("token", {"text": raw})
@@ -119,7 +123,7 @@ async def post_message(
         scope = conversation.scope_meeting_id
         await svc.add_user_message(session, conversation, body.text)
     return StreamingResponse(
-        _answer(current.schema_name, conversation_id, scope, body.text),
+        _answer(current.schema_name, current.user.id, conversation_id, scope, body.text),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

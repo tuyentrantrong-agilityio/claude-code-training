@@ -8,24 +8,41 @@ export interface UiMessage extends ChatMessage {
   error?: string;
 }
 
+const chip =
+  'inline-flex items-center gap-1.5 rounded-full border border-accent-line bg-accent-soft py-0.5 pr-1.5 pl-3 text-[0.82rem]';
+const chipLink = 'font-semibold text-accent no-underline hover:underline';
+
 function Citations({ message }: { message: UiMessage }) {
   if (message.citations.length === 0) return null;
   return (
     <ul className="m-0 mt-2.5 flex list-none flex-wrap gap-2 p-0" aria-label="Sources">
-      {message.citations.map((c, i) => (
-        <li
-          key={`${c.meeting_id}-${c.at_ms}-${i}`}
-          className="inline-flex items-center gap-1.5 rounded-full border border-accent-line bg-accent-soft py-0.5 pr-1.5 pl-3 text-[0.82rem]"
-        >
-          <Link
-            to={`/meetings/${c.meeting_id}?t=${Math.floor(c.at_ms / 1000)}`}
-            className="font-semibold text-accent no-underline hover:underline"
-          >
-            {c.meeting_title}
-          </Link>
-          <TimeStamp meetingId={c.meeting_id} at={c.at_ms / 1000} />
-        </li>
-      ))}
+      {message.citations.map((c, i) => {
+        if (c.document_id) {
+          const query = c.page ? `?page=${c.page}` : '';
+          return (
+            <li key={`${c.document_id}-${c.page}-${i}`} className={`${chip} pr-3`}>
+              <Link to={`/documents/${c.document_id}${query}`} className={chipLink}>
+                {c.document_title ?? 'Document'}
+              </Link>
+              {c.locator && (
+                <span className="rounded-md bg-mark px-[7px] py-px text-xs font-medium text-mark-ink">
+                  {c.locator}
+                </span>
+              )}
+            </li>
+          );
+        }
+        if (!c.meeting_id) return null;
+        const at = (c.at_ms ?? 0) / 1000;
+        return (
+          <li key={`${c.meeting_id}-${c.at_ms}-${i}`} className={chip}>
+            <Link to={`/meetings/${c.meeting_id}?t=${Math.floor(at)}`} className={chipLink}>
+              {c.meeting_title}
+            </Link>
+            <TimeStamp meetingId={c.meeting_id} at={at} />
+          </li>
+        );
+      })}
     </ul>
   );
 }

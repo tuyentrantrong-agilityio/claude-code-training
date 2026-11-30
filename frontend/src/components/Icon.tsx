@@ -8,6 +8,12 @@ const paths = {
       <path d="M16 10l5-3v10l-5-3" />
     </>
   ),
+  doc: (
+    <>
+      <path d="M6 3h8l4 4v14H6z" />
+      <path d="M14 3v4h4M9 12h6M9 16h6" />
+    </>
+  ),
   chat: <path d="M4 5h16v11H9l-5 4z" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   folder: <path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z" />,

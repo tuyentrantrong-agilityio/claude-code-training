@@ -27,9 +27,9 @@ is the reviewed source until then.
 
 | HTTP | Typical codes |
 |---|---|
-| 400 | `validation_error`, `unsupported_file_type` |
+| 400 | `validation_error`, `unsupported_file_type`, `empty_file`, `invalid_file` |
 | 401 | `not_signed_in` |
-| 403 | `not_invited`, `owner_only`, `csrf_failed` |
+| 403 | `not_invited`, `owner_only`, `not_document_owner`, `csrf_failed` |
 | 404 | `<resource>_not_found` (also for resources of another organization) |
 | 409 | `stage_already_running`, `invite_exists` |
 | 413 | `file_too_large` |
@@ -275,7 +275,9 @@ answer; `citations` ordered by `seq`, empty for questions and failed answers):
     "created_at": "2026-11-26T03:00:00Z", "citations": []},
    {"id": "uuid", "role": "assistant", "text": "Marketing wants the campaign finished.",
     "status": "done", "created_at": "2026-11-26T03:00:02Z",
-    "citations": [{"meeting_id": "uuid", "meeting_title": "Planning", "at_ms": 1000}]}
+    "citations": [{"type": "meeting", "meeting_id": "uuid", "meeting_title": "Planning",
+                   "at_ms": 1000, "document_id": null, "document_title": null,
+                   "page": null, "locator": null}]}
  ]}
 ```
 
@@ -285,19 +287,21 @@ assistant text has the `[cN]` chunk labels removed.
 How a question is answered (`POST /conversations/{id}/messages`):
 
 1. The question is saved and the chat title is set when empty.
-2. Retrieval over meetings with status `ready` that are not deleted (only the scoped
-   meeting when the chat has a scope): full-text search (`plainto_tsquery('simple', ...)`,
+2. Retrieval over meeting chunks (meetings with status `ready` that are not deleted) and
+   document chunks (documents with status `ready` that the asking user owns or that are
+   shared with the organization; see section 5a). A chat scoped to one meeting searches only
+   that meeting and never documents. Full-text search (`plainto_tsquery('simple', ...)`,
    `ts_rank`, top 20) and exact cosine search on the chunk embeddings (top 20), merged with
    reciprocal rank fusion (k = 60). The top 8 chunks are used.
 3. No chunk found: one `token` event with `I could not find that in your meetings. Try
    different words, or ask across all meetings.` (`in this meeting.` for a scoped chat),
    then `citations` with an empty list, then `done`. The LLM is not called.
 4. Otherwise the chunks are sent to the LLM labelled `[c1]` to `[cN]` (meeting title and
-   `mm:ss` each) with the instruction to answer only from them and cite labels. Every piece
+   `mm:ss`, or document title and `page N` / `section N`, each) with the instruction to answer only from them and cite labels. Every piece
    of the answer is forwarded as a `token` event. After the stream ends, the labels the
    model used are mapped back to chunks (unknown labels dropped, duplicates removed, order
-   of first use kept). `citations` has one item per cited chunk, `at_ms` is the start of
-   that chunk, and `done` carries the id of the stored assistant message. The answer and
+   of first use kept). `citations` has one item per cited chunk (for a meeting `at_ms` is the
+   start of that chunk; for a document `page` and `locator` say where), and `done` carries the id of the stored assistant message. The answer and
    its citations are stored before `citations` and `done` are sent.
 5. If the embedding or LLM provider fails, `error` is sent instead of `citations` and
    `done`, and the assistant message is stored with status `failed` (the text received so
@@ -310,7 +314,12 @@ event: token
 data: {"text": "The team agreed "}
 
 event: citations
-data: {"items": [{"meeting_id": "uuid", "meeting_title": "Weekly product sync", "at_ms": 1210000}]}
+data: {"items": [{"type": "meeting", "meeting_id": "uuid", "meeting_title": "Weekly product sync",
+                  "at_ms": 1210000, "document_id": null, "document_title": null,
+                  "page": null, "locator": null},
+                 {"type": "document", "meeting_id": null, "meeting_title": null, "at_ms": null,
+                  "document_id": "uuid", "document_title": "Refund policy", "page": 2,
+                  "locator": "Page 2"}]}
 
 event: done
 data: {"message_id": "uuid"}
@@ -322,10 +331,69 @@ data: {"code": "provider_unavailable", "message": "The assistant is unavailable 
 Token text is sent as the model produced it, so it can still contain `[cN]` labels; the
 client may hide them, the stored text has them removed.
 
+Citation fields: `type` is `meeting` or `document`; the fields of the other type are `null`.
+`locator` is `Page N` for a PDF and `Section N` for the other types. When a chat is read
+again, a document citation is left out if the reader may no longer see the document (it was
+made private by its owner); citations of a deleted document are gone with it.
+
 Search data: a meeting is split into chunks of consecutive transcript segments (about 60
 seconds or 800 characters, lines `Speaker: text`). The embedding column has no fixed
 dimension until the embedding provider is chosen, so search is an exact scan; add an HNSW
 index after fixing the dimension.
+
+## 5a. Documents
+
+Reference files that Ask can cite next to meetings. All routes need a signed-in user and are
+scoped to the organization of the session; state-changing requests need the CSRF header.
+A document is `private` (only its owner) or `org` (everyone in the organization). Another
+user's private document, and any document of another organization, is
+`404 document_not_found` for every route (its existence is not revealed). Only the owner can
+rename, change visibility or delete: anyone else who can see it gets `403 not_document_owner`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/documents?scope=&status=&q=&limit=&cursor=` | Documents the user may see, newest first. `scope`: `all` (default), `mine`, `shared` (owned by others); `status`: `processing`, `ready`, `failed`; `q`: title contains |
+| POST | `/documents` | Multipart: `file`, optional `title`, optional `visibility` (`private` default or `org`). Returns 201 with the document (status `processing`) |
+| GET | `/documents/{id}` | Detail: the document plus `chunk_count` and `preview` (start of the text) |
+| PATCH | `/documents/{id}` | `{"title"?: "...", "visibility"?: "private" or "org"}`, owner only; at least one field |
+| DELETE | `/documents/{id}` | Owner only. Removes the file, the chunks and the citations; returns 204 |
+| GET | `/documents/{id}/download` | The original file as an attachment (`nosniff`) |
+
+Upload rules: extension (case-insensitive) in `txt`, `md`, `pdf`, `docx`, otherwise
+`400 unsupported_file_type` with `details.allowed`; size at most `MAX_DOCUMENT_MB` (default 20)
+or `413 file_too_large` with `details.max_upload_bytes`; an empty file is `400 empty_file`;
+content that does not look like the type (a PDF without `%PDF`, a DOCX that is not a zip, a
+text file with NUL bytes) is `400 invalid_file`. `title` defaults to the file name without
+its extension and is at most 200 characters.
+
+```json
+{"id": "uuid", "title": "Refund policy", "filename": "policy.pdf", "mime_type": "application/pdf",
+ "size_bytes": 20480, "visibility": "org", "status": "ready", "error": null,
+ "owner_id": "uuid", "owner_name": "Alex Rivera", "is_owner": true,
+ "locator_kind": "page", "created_at": "2026-11-26T03:00:00Z", "updated_at": "2026-11-26T03:00:09Z"}
+```
+
+`GET /documents` returns `{"items": [...], "next_cursor": "..." | null,
+"meta": {"counts": {"processing": 0, "ready": 0, "failed": 0}}}`; counts cover the visible
+documents that match `scope` and `q`. `locator_kind` is `page` for a PDF and `section` for
+the other types.
+
+Status: a new document is `processing` and an `index_document` job is queued. The job reads
+the file, splits the text into chunks of about 800 tokens (about 4 characters per token)
+with an overlap of about 100 tokens (a chunk never crosses a page or section), embeds them
+with the embedding provider and stores them in `search_chunks` with `source_type =
+'document'`. It then sets `ready`. A file that cannot be read sets `failed` with a short
+`error` (for example `Could not read this PDF.`, `The PDF is password protected.`,
+`No text found in this file.`) and is not retried; provider errors are retried and set
+`failed` with `Could not index the document for search.` after the last attempt. Text
+extraction: `txt` and `md` as UTF-8 (`md` sections start at headings, `txt` is one section,
+a form feed starts a new one); `docx` from the Word XML (sections start at heading
+paragraphs); `pdf` per page (pages without text are skipped). The page of a chunk is its
+PDF page, or its section number (from 1) for the other types.
+
+Visibility in Ask: chunks of a document are searched for a user only when its status is
+`ready` and the user is the owner or the document is `org`. The check runs on every
+question, so changing visibility or deleting a document takes effect at once.
 
 ## 6. Home
 
@@ -372,4 +440,4 @@ as `GET /follow-ups`, ready and non-deleted meetings only), at most 4.
 ## 9. Later phases (names reserved)
 
 `/calendar/*`, `/notetaker/*`, `/live/*`, `/folders/*`, `/shares/*`, `/integrations/*`,
-`/documents/*`, `/week`, `/admin/providers`, `/admin/devices`, `/admin/audit`.
+`/week`, `/admin/providers`, `/admin/devices`, `/admin/audit`.

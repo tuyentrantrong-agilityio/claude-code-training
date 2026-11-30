@@ -156,6 +156,7 @@ export function Rail({
         <Item to="/home" icon="home" label="Home" />
         <Item to="/meetings" icon="video" label="Meetings" />
         <Item to="/ask" icon="chat" label="Ask" />
+        <Item to="/documents" icon="doc" label="Documents" />
         <Item to="/live" icon="globe" label="Interpreter" />
         <Item to="/follow-ups" icon="check" label="Follow-ups" badge={followUpCount} />
         <Item to="/week" icon="sun" label="Your week" />

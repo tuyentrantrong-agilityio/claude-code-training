@@ -52,6 +52,7 @@ PLANNING = [
     ("Maya", "We should budget for the quarterly offsite in Lisbon."),
     ("Noah", "Marketing wants the zebra campaign finished before launch."),
 ]
+ANYONE = uuid.uuid4()  # meetings are visible to every member
 RELEASE = [
     ("Maya", "The release candidate passed every regression test."),
     ("Noah", "Rollback plan is documented in the wiki."),
@@ -272,22 +273,22 @@ async def test_search_finds_word_respects_scope_state_and_org() -> None:
         )
 
     async with tenant_session(org_a.schema_name) as session:
-        found = await ask.search(session, "zebra campaign")
+        found = await ask.search(session, "zebra campaign", ANYONE)
         assert found[0].meeting_id == plan and found[0].meeting_title == "Planning"
         assert found[0].start_ms == 0 and "Noah: Marketing wants the zebra" in found[0].text
         assert {c.meeting_id for c in found} == {plan, release}  # no draft, deleted or org B
-        assert len(found) == 2 and len(await ask.search(session, "zebra", limit=1)) == 1
+        assert len(found) == 2 and len(await ask.search(session, "zebra", ANYONE, limit=1)) == 1
 
-        scoped = await ask.search(session, "zebra campaign", scope_meeting_id=release)
+        scoped = await ask.search(session, "zebra campaign", ANYONE, scope_meeting_id=release)
         assert {c.meeting_id for c in scoped} == {release}  # vector part still fills the scope
-        other = await ask.search(session, "regression", scope_meeting_id=plan)
+        other = await ask.search(session, "regression", ANYONE, scope_meeting_id=plan)
         assert {c.meeting_id for c in other} == {plan}
-        assert (await ask.search(session, "regression"))[0].meeting_id == release
+        assert (await ask.search(session, "regression", ANYONE))[0].meeting_id == release
 
-        draft_only = await ask.search(session, "zebra", scope_meeting_id=gone)
+        draft_only = await ask.search(session, "zebra", ANYONE, scope_meeting_id=gone)
         assert draft_only == []
     async with tenant_session(org_b.schema_name) as session:
-        foreign = await ask.search(session, "zebra")
+        foreign = await ask.search(session, "zebra", ANYONE)
     assert [c.meeting_title for c in foreign] == ["Foreign"]
     async with tenant_session(org_a.schema_name) as session:
         usage = await session.scalar(
@@ -422,7 +423,16 @@ async def test_answer_streams_tokens_then_citations_then_done(
     assert streamed.startswith("According to the meeting, ") and "[c1]" in streamed
     assert len([n for n in names if n == "token"]) > 3  # more than one piece
     citations = events[-2][1]["items"]
-    assert citations[0] == {"meeting_id": str(plan), "meeting_title": "Planning", "at_ms": 0}
+    assert citations[0] == {
+        "type": "meeting",
+        "meeting_id": str(plan),
+        "meeting_title": "Planning",
+        "at_ms": 0,
+        "document_id": None,
+        "document_title": None,
+        "page": None,
+        "locator": None,
+    }
     assert {c["meeting_id"] for c in citations} <= {str(plan), str(release)}
     assert llm.calls == 1
 

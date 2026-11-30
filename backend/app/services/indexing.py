@@ -1,5 +1,6 @@
 """Search index: turn transcript lines into chunks and store them with their embeddings."""
 
+import re
 import uuid
 from dataclasses import dataclass
 
@@ -7,9 +8,14 @@ from sqlalchemy import delete, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.org import SearchChunk
+from app.services.extraction import Section
 
 CHUNK_MAX_MS = 60_000
 CHUNK_MAX_CHARS = 800
+DOC_CHUNK_TOKENS = 800
+DOC_OVERLAP_TOKENS = 100
+CHARS_PER_TOKEN = 4  # rough estimate, good enough for sizing chunks
+_PIECE_RE = re.compile(r"\S+\s*")
 
 
 @dataclass(frozen=True)
@@ -100,5 +106,90 @@ async def replace_chunks(
                 "embedding": vector_literal(v),
             }
             for c, v in zip(chunks, vectors, strict=True)
+        ],
+    )
+
+
+@dataclass(frozen=True)
+class DocChunk:
+    seq: int
+    page: int  # page or section number the chunk comes from
+    text: str
+
+
+def estimate_tokens(text: str) -> int:
+    return -(-len(text) // CHARS_PER_TOKEN)
+
+
+def _pieces(text: str, max_chars: int) -> list[str]:
+    """Words with their trailing whitespace; an overlong word is cut into slices."""
+    out: list[str] = []
+    for piece in _PIECE_RE.findall(text):
+        out.extend(piece[i : i + max_chars] for i in range(0, len(piece), max_chars))
+    return out
+
+
+def build_document_chunks(
+    sections: list[Section],
+    max_tokens: int = DOC_CHUNK_TOKENS,
+    overlap_tokens: int = DOC_OVERLAP_TOKENS,
+) -> list[DocChunk]:
+    """Split each section into chunks of about max_tokens; neighbours share overlap_tokens.
+
+    A chunk never crosses a section, so its page number is exact.
+    """
+    max_chars = max_tokens * CHARS_PER_TOKEN
+    overlap_chars = min(overlap_tokens * CHARS_PER_TOKEN, max_chars // 2)
+    chunks: list[DocChunk] = []
+    for section in sections:
+        pieces = _pieces(section.text, max_chars)
+        start = 0
+        while start < len(pieces):
+            end, size = start, 0
+            while end < len(pieces) and (end == start or size + len(pieces[end]) <= max_chars):
+                size += len(pieces[end])
+                end += 1
+            chunks.append(DocChunk(len(chunks), section.number, "".join(pieces[start:end]).strip()))
+            if end >= len(pieces):
+                break
+            step_back, nxt = 0, end
+            while nxt > start + 1 and step_back + len(pieces[nxt - 1]) <= overlap_chars:
+                nxt -= 1
+                step_back += len(pieces[nxt])
+            start = nxt
+    return [c for c in chunks if c.text]
+
+
+async def delete_document_chunks(session: AsyncSession, document_id: uuid.UUID) -> None:
+    await session.execute(delete(SearchChunk).where(SearchChunk.document_id == document_id))
+
+
+async def replace_document_chunks(
+    session: AsyncSession,
+    document_id: uuid.UUID,
+    chunks: list[DocChunk],
+    vectors: list[list[float]],
+) -> None:
+    """Replace the document's chunks in the caller's transaction."""
+    if len(chunks) != len(vectors):
+        raise ValueError("one embedding is needed for each chunk")
+    await delete_document_chunks(session, document_id)
+    if not chunks:
+        return
+    await session.execute(
+        text(
+            "INSERT INTO search_chunks (source_type, document_id, seq, page, text, embedding) "
+            "VALUES ('document', :document_id, :seq, :page, :text, "
+            "CAST(CAST(:embedding AS text) AS vector))"
+        ),
+        [
+            {
+                "document_id": document_id,
+                "seq": i,
+                "page": c.page,
+                "text": c.text,
+                "embedding": vector_literal(v),
+            }
+            for i, (c, v) in enumerate(zip(chunks, vectors, strict=True))
         ],
     )
