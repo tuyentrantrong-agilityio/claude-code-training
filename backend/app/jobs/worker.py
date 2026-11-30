@@ -105,6 +105,7 @@ class Worker:
             schema_name=schema,
             job_id=job_id,
             meeting_id=job.meeting_id,
+            document_id=job.document_id,
             session_factory=partial(tenant_session, schema),
             attempts=job.attempts,
             max_attempts=self.max_attempts,

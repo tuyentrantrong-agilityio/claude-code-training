@@ -11,6 +11,7 @@ dependencies = [
     "alembic",
     "httpx>=0.28.1",
     "pyjwt[crypto]>=2.15.1",
+    "pypdf>=7.2.0",
 ]
 
 [dependency-groups]

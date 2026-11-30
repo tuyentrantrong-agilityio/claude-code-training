@@ -4,13 +4,15 @@ import uuid
 from datetime import datetime
 
 from pydantic import BaseModel
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
-from app.db.models.org import Citation, Conversation, Meeting, Message
+from app.db.models.org import Citation, Conversation, Document, Meeting, Message
 from app.services import meetings as meetings_svc
 from app.services.ask import RetrievedChunk, cited_indexes, strip_labels
+from app.services.documents import extension_of, visible_to
+from app.services.extraction import locator_kind
 
 TITLE_LENGTH = 60
 
@@ -27,9 +29,41 @@ class ConversationListOut(BaseModel):
 
 
 class CitationOut(BaseModel):
-    meeting_id: str
-    meeting_title: str
-    at_ms: int | None
+    """A source of an answer: a meeting (type "meeting") or a document (type "document").
+
+    The fields of the other type are null.
+    """
+
+    type: str = "meeting"
+    meeting_id: str | None = None
+    meeting_title: str | None = None
+    at_ms: int | None = None
+    document_id: str | None = None
+    document_title: str | None = None
+    page: int | None = None
+    locator: str | None = None  # "Page 3" or "Section 3"
+
+
+def locator_text(kind: str | None, page: int | None) -> str | None:
+    if page is None:
+        return None
+    return f"{'Page' if kind == 'page' else 'Section'} {page}"
+
+
+def citation_out(chunk: RetrievedChunk) -> CitationOut:
+    if chunk.document_id is not None:
+        return CitationOut(
+            type="document",
+            document_id=str(chunk.document_id),
+            document_title=chunk.document_title,
+            page=chunk.page,
+            locator=locator_text(chunk.locator_kind, chunk.page),
+        )
+    return CitationOut(
+        meeting_id=None if chunk.meeting_id is None else str(chunk.meeting_id),
+        meeting_title=chunk.meeting_title,
+        at_ms=chunk.start_ms,
+    )
 
 
 class MessageOut(BaseModel):
@@ -115,16 +149,46 @@ async def get_detail(
     )
     cited: dict[uuid.UUID, list[CitationOut]] = {m.id: [] for m in messages}
     if messages:
+        # A document citation is shown only while the viewer may still see the document.
         rows = await session.execute(
-            select(Citation.message_id, Citation.meeting_id, Meeting.title, Citation.at_ms)
-            .join(Meeting, Meeting.id == Citation.meeting_id)
-            .where(Citation.message_id.in_(cited))
+            select(
+                Citation.message_id,
+                Citation.meeting_id,
+                Meeting.title,
+                Citation.at_ms,
+                Citation.document_id,
+                Document.title,
+                Document.filename,
+                Citation.page,
+            )
+            .join(Meeting, Meeting.id == Citation.meeting_id, isouter=True)
+            .join(
+                Document,
+                and_(Document.id == Citation.document_id, visible_to(user_id)),
+                isouter=True,
+            )
+            .where(
+                Citation.message_id.in_(cited),
+                or_(Meeting.id.is_not(None), Document.id.is_not(None)),
+            )
             .order_by(Citation.seq)
         )
-        for message_id, meeting_id, title, at_ms in rows:
-            cited[message_id].append(
-                CitationOut(meeting_id=str(meeting_id), meeting_title=title, at_ms=at_ms)
-            )
+        for message_id, meeting_id, title, at_ms, document_id, doc_title, filename, page in rows:
+            if document_id is not None:
+                kind = locator_kind(extension_of(filename or ""))
+                cited[message_id].append(
+                    CitationOut(
+                        type="document",
+                        document_id=str(document_id),
+                        document_title=doc_title,
+                        page=page,
+                        locator=locator_text(kind, page),
+                    )
+                )
+            else:
+                cited[message_id].append(
+                    CitationOut(meeting_id=str(meeting_id), meeting_title=title, at_ms=at_ms)
+                )
     return ConversationDetailOut(
         id=str(row.id),
         title=row.title,
@@ -184,18 +248,14 @@ async def save_answer(
             Citation(
                 message_id=message.id,
                 meeting_id=chunk.meeting_id,
+                document_id=chunk.document_id,
                 chunk_id=chunk.chunk_id,
                 at_ms=chunk.start_ms,
+                page=chunk.page,
                 seq=seq,
             )
         )
-        out.append(
-            CitationOut(
-                meeting_id=str(chunk.meeting_id),
-                meeting_title=chunk.meeting_title,
-                at_ms=chunk.start_ms,
-            )
-        )
+        out.append(citation_out(chunk))
     await session.flush()
     await touch(session, conversation_id)
     return message.id, out

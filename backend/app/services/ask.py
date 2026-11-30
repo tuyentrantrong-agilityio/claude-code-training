@@ -5,13 +5,15 @@ import uuid
 from collections.abc import Hashable
 from dataclasses import dataclass
 
-from sqlalchemy import Float, Select, Text, cast, func, select
+from sqlalchemy import Float, Select, Text, and_, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models.org import Meeting, SearchChunk, Vector
+from app.db.models.org import Document, Meeting, SearchChunk, Vector
 from app.providers.metering import MeteredEmbedding
 from app.providers.registry import get_embedding
 from app.providers.types import ASK_MARKER, ChatMessage
+from app.services.documents import extension_of
+from app.services.extraction import locator_kind
 from app.services.indexing import vector_literal
 from app.services.reports import format_mmss
 
@@ -26,7 +28,8 @@ NOT_FOUND_SCOPED = (
     "I could not find that in this meeting. Try different words, or ask across all meetings."
 )
 SYSTEM_PROMPT = (
-    "You answer questions about the user's meetings. Use only the excerpts you are given. "
+    "You answer questions about the user's meetings and documents. "
+    "Use only the excerpts you are given. "
     "If they do not contain the answer, say so."
 )
 INSTRUCTIONS = """\
@@ -46,11 +49,32 @@ _LABEL_WITH_SPACE_RE = re.compile(r"[ \t]*\[c\d+\]")
 
 @dataclass(frozen=True)
 class RetrievedChunk:
+    """A chunk found for a question: from a meeting (meeting_id) or a document (document_id)."""
+
     chunk_id: uuid.UUID
-    meeting_id: uuid.UUID
-    meeting_title: str
-    start_ms: int
+    meeting_id: uuid.UUID | None
+    meeting_title: str | None
+    start_ms: int | None
     text: str
+    document_id: uuid.UUID | None = None
+    document_title: str | None = None
+    page: int | None = None
+    locator_kind: str | None = None  # "page" or "section" for a document chunk
+
+    @property
+    def is_document(self) -> bool:
+        return self.document_id is not None
+
+    @property
+    def title(self) -> str:
+        return (self.document_title if self.is_document else self.meeting_title) or ""
+
+    @property
+    def where(self) -> str:
+        """Where in the source: "mm:ss" for a meeting, "page 3" or "section 3" for a document."""
+        if self.is_document:
+            return f"{self.locator_kind or 'section'} {self.page}" if self.page else "document"
+        return format_mmss(self.start_ms or 0)
 
 
 def not_found_text(scoped: bool) -> str:
@@ -78,28 +102,44 @@ def rrf_merge[K: Hashable](
 # ---- retrieval ----
 
 
-def _base_query(scope_meeting_id: uuid.UUID | None) -> Select[uuid.UUID]:
+def _base_query(scope_meeting_id: uuid.UUID | None, user_id: uuid.UUID) -> Select[uuid.UUID]:
+    """Chunks the user may cite: ready meetings, plus ready documents they own or that are
+    shared with the organization. A chat scoped to one meeting never sees documents."""
     stmt = (
         select(SearchChunk.id)
-        .join(Meeting, Meeting.id == SearchChunk.meeting_id)
-        .where(Meeting.status == "ready", Meeting.deleted_at.is_(None))
+        .join(Meeting, Meeting.id == SearchChunk.meeting_id, isouter=True)
+        .join(Document, Document.id == SearchChunk.document_id, isouter=True)
+    )
+    meeting_chunk = and_(
+        SearchChunk.source_type == "meeting",
+        Meeting.status == "ready",
+        Meeting.deleted_at.is_(None),
     )
     if scope_meeting_id is not None:
-        stmt = stmt.where(SearchChunk.meeting_id == scope_meeting_id)
-    return stmt
+        return stmt.where(meeting_chunk, SearchChunk.meeting_id == scope_meeting_id)
+    document_chunk = and_(
+        SearchChunk.source_type == "document",
+        Document.status == "ready",
+        or_(Document.owner_id == user_id, Document.visibility == "org"),
+    )
+    return stmt.where(or_(meeting_chunk, document_chunk))
 
 
 async def search(
     session: AsyncSession,
     question: str,
+    user_id: uuid.UUID,
     scope_meeting_id: uuid.UUID | None = None,
     limit: int = DEFAULT_LIMIT,
 ) -> list[RetrievedChunk]:
-    """Best chunks for a question: full text and vector rankings merged with RRF."""
+    """Best chunks for a question: full text and vector rankings merged with RRF.
+
+    Only chunks the user may see are searched (see _base_query).
+    """
     ts_query = func.plainto_tsquery("simple", question)
     full_text = list(
         await session.scalars(
-            _base_query(scope_meeting_id)
+            _base_query(scope_meeting_id, user_id)
             .where(SearchChunk.tsv.op("@@")(ts_query))
             .order_by(func.ts_rank(SearchChunk.tsv, ts_query).desc(), SearchChunk.id)
             .limit(CANDIDATES)
@@ -111,7 +151,7 @@ async def search(
     distance = SearchChunk.embedding.op("<=>", return_type=Float)(literal)
     by_vector = list(
         await session.scalars(
-            _base_query(scope_meeting_id)
+            _base_query(scope_meeting_id, user_id)
             .where(
                 SearchChunk.embedding.is_not(None),
                 func.vector_dims(SearchChunk.embedding) == len(query_vector),
@@ -131,12 +171,30 @@ async def search(
                 Meeting.title,
                 SearchChunk.start_ms,
                 SearchChunk.text,
+                SearchChunk.document_id,
+                Document.title,
+                SearchChunk.page,
+                Document.filename,
             )
-            .join(Meeting, Meeting.id == SearchChunk.meeting_id)
+            .join(Meeting, Meeting.id == SearchChunk.meeting_id, isouter=True)
+            .join(Document, Document.id == SearchChunk.document_id, isouter=True)
             .where(SearchChunk.id.in_(top))
         )
     ).all()
-    found = {r[0]: RetrievedChunk(r[0], r[1], r[2], r[3], r[4]) for r in rows}
+    found = {
+        r[0]: RetrievedChunk(
+            r[0],
+            r[1],
+            r[2],
+            r[3],
+            r[4],
+            document_id=r[5],
+            document_title=r[6],
+            page=r[7],
+            locator_kind=None if r[8] is None else locator_kind(extension_of(r[8])),
+        )
+        for r in rows
+    }
     return [found[i] for i in top]
 
 
@@ -150,8 +208,7 @@ def chunk_label(index: int) -> str:
 
 def build_messages(question: str, chunks: list[RetrievedChunk]) -> list[ChatMessage]:
     excerpts = "\n\n".join(
-        f"[{chunk_label(i)}] {' '.join(c.meeting_title.split())}, {format_mmss(c.start_ms)}\n"
-        f"{c.text}"
+        f"[{chunk_label(i)}] {' '.join(c.title.split())}, {c.where}\n{c.text}"
         for i, c in enumerate(chunks)
     )
     user = INSTRUCTIONS.format(marker=ASK_MARKER, excerpts=excerpts, question=question)

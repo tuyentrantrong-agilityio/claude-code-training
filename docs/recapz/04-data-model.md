@@ -25,9 +25,12 @@ erDiagram
     meetings ||--o{ meeting_participants : has
     meetings ||--o{ jobs : runs
     meetings ||--o{ search_chunks : indexed_as
+    documents ||--o{ search_chunks : indexed_as
+    documents ||--o{ jobs : runs
     conversations ||--o{ messages : has
     messages ||--o{ citations : has
-    citations }o--|| meetings : points_to
+    citations }o--o| meetings : points_to
+    citations }o--o| documents : points_to
 ```
 
 ## 2. Schema `public`
@@ -170,28 +173,56 @@ Index: `(owner_user_id, state)`.
 | Column | Type | Notes |
 |---|---|---|
 | id | uuid PK | |
-| meeting_id | uuid FK meetings | |
-| start_ms | integer | |
-| end_ms | integer | |
-| text | text | joined segments with speaker names |
+| source_type | text | `meeting` (default) or `document` |
+| meeting_id | uuid FK meetings | null for a document chunk |
+| document_id | uuid FK documents | null for a meeting chunk; `ON DELETE CASCADE` |
+| seq | integer | order inside the meeting or the document |
+| start_ms | integer | meeting chunks only |
+| end_ms | integer | meeting chunks only |
+| page | integer | document chunks only: page of a PDF, section number for other types |
+| text | text | joined segments with speaker names, or a slice of the document |
 | tsv | tsvector | generated from text |
 | embedding | vector(n) | dimension set by the embedding provider |
 
-Index: GIN on `tsv`, HNSW on `embedding`.
+Index: GIN on `tsv`, HNSW on `embedding`. Unique `(meeting_id, seq)` and
+`(document_id, seq)`. Check `ck_search_chunks_source`: a row is either a meeting chunk
+(`meeting_id` and the times set, no `document_id`) or a document chunk (`document_id` set,
+no `meeting_id`).
+
+### documents
+Reference files that Ask can cite (migration `0004_documents`).
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid PK | |
+| title | text not null | file name without extension by default |
+| filename | text not null | original name; its extension decides how the text is read |
+| mime_type | text | from the extension, not from the client |
+| size_bytes | bigint not null | |
+| storage_key | text not null | key of the original file in storage |
+| owner_id | uuid not null | user id from `public.users` |
+| visibility | text | `private` (default, owner only) or `org` (whole organization) |
+| status | text | `processing`, `ready`, `failed` |
+| error | text | short reason shown when `failed` |
+
+Index: `owner_id`, `(created_at desc, id desc)`. Only the owner changes visibility or title
+and deletes. Deleting a document removes its chunks, its citations and its jobs
+(`ON DELETE CASCADE`); the file is removed from storage after the commit.
 
 ### conversations, messages, citations
 | Table | Columns |
 |---|---|
 | conversations | id, user_id, scope_meeting_id (null for all meetings), title |
 | messages | id, conversation_id, role (`user`, `assistant`), text, status (`streaming`, `done`, `failed`) |
-| citations | id, message_id, meeting_id, chunk_id, at_ms, seq |
+| citations | id, message_id, meeting_id (null for a document), document_id (null for a meeting), chunk_id, at_ms, page, seq. Check: exactly one of `meeting_id` and `document_id` is set |
 
 ### jobs
 | Column | Type | Notes |
 |---|---|---|
 | id | uuid PK | |
 | meeting_id | uuid FK meetings | nullable for non-meeting jobs |
-| kind | text | `decode`, `transcribe`, `recap`, `index`, `cleanup` (no meeting; queued about hourly per org when retention is on) |
+| document_id | uuid FK documents | set for `index_document` jobs; `ON DELETE CASCADE` |
+| kind | text | `decode`, `transcribe`, `recap`, `index`, `cleanup` (no meeting; queued about hourly per org when retention is on), `index_document` |
 | state | text | `queued`, `running`, `succeeded`, `failed` |
 | attempts | integer | |
 | run_after | timestamptz | backoff |
@@ -199,8 +230,8 @@ Index: GIN on `tsv`, HNSW on `embedding`.
 | locked_by | text | worker id |
 | locked_at | timestamptz | |
 
-Index: `(state, run_after)`. Unique `(meeting_id, kind)` among active jobs keeps a stage
-from running twice.
+Index: `(state, run_after)`. Unique `(meeting_id, kind)` and unique `(document_id, kind)`
+among active jobs keep a stage from running twice.
 
 ### usage_events
 | Column | Type | Notes |
@@ -217,7 +248,7 @@ id, actor_user_id, action, target, details (jsonb).
 
 ### Later phases
 folders, calendar_connections (encrypted refresh token), calendar_events, bot_sessions,
-documents, integrations, shares. They are designed in the task that needs them.
+integrations, shares. They are designed in the task that needs them.
 
 ## 4. Rules enforced by the database
 

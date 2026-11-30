@@ -16,6 +16,7 @@ class JobContext:
     job_id: uuid.UUID
     meeting_id: uuid.UUID | None
     session_factory: SessionFactory
+    document_id: uuid.UUID | None = None
     attempts: int = 1  # includes the current run
     max_attempts: int = 1
 

@@ -25,6 +25,7 @@ const items = [
   'Home',
   'Meetings',
   'Ask',
+  'Documents',
   'Interpreter',
   'Follow-ups',
   'Your week',
@@ -41,7 +42,7 @@ describe('Rail', () => {
     for (const name of [...items, 'Admin']) {
       expect(screen.getByRole('link', { name })).toBeInTheDocument();
     }
-    expect(nav.querySelectorAll('a')).toHaveLength(11);
+    expect(nav.querySelectorAll('a')).toHaveLength(12);
     expect(screen.getByText('Workspace')).toBeInTheDocument();
     expect(screen.getByText('Owner')).toBeInTheDocument();
   });

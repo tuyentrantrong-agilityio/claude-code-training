@@ -29,20 +29,25 @@ async def enqueue(
     kind: str,
     meeting_id: uuid.UUID | None = None,
     run_after: datetime | None = None,
+    document_id: uuid.UUID | None = None,
 ) -> uuid.UUID:
     """Insert a queued job, or return the id of the active job with the same key.
 
-    The partial unique index only covers rows with a meeting_id, so jobs without
-    one are never deduplicated.
+    The key is (meeting_id, kind), or (document_id, kind) for a document job. The partial
+    unique indexes only cover rows with that id, so jobs without one are never deduplicated.
     """
     values: dict[str, object] = {"kind": kind, "meeting_id": meeting_id}
+    if document_id is not None:
+        values["document_id"] = document_id
     if run_after is not None:
         values["run_after"] = run_after
     stmt = (
         insert(Job)
         .values(**values)
         .on_conflict_do_nothing(
-            index_elements=[Job.meeting_id, Job.kind],
+            index_elements=[Job.document_id, Job.kind]
+            if document_id is not None
+            else [Job.meeting_id, Job.kind],
             index_where=text("state IN ('queued', 'running')"),
         )
         .returning(Job.id)
@@ -55,6 +60,9 @@ async def enqueue(
         existing = await session.scalar(
             select(Job.id).where(
                 Job.meeting_id == meeting_id,
+                Job.document_id == document_id
+                if document_id is not None
+                else Job.document_id.is_(None),
                 Job.kind == kind,
                 Job.state.in_(("queued", "running")),
             )

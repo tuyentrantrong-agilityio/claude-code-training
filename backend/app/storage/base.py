@@ -37,6 +37,11 @@ def meeting_key(schema_name: str, meeting_id: uuid.UUID, name: str) -> str:
     return key
 
 
+def document_key(schema_name: str, document_id: uuid.UUID, name: str) -> str:
+    """Same layout as meeting_key: documents sit under their own id."""
+    return meeting_key(schema_name, document_id, name)
+
+
 class Storage(Protocol):
     async def save(self, stream: AsyncIterator[bytes], key: str) -> int:
         """Write the stream under key and return the size in bytes."""
