@@ -125,7 +125,15 @@ async def test_full_pipeline_and_read_apis(client: AsyncClient, google: FakeGoog
     # people
     people = (await client.get(f"{base}/people")).json()["people"]
     assert [set(p) for p in people] == [
-        {"participant_id", "display_name", "speaker_label", "talk_ms", "share"}
+        {
+            "participant_id",
+            "display_name",
+            "speaker_label",
+            "user_id",
+            "member_name",
+            "talk_ms",
+            "share",
+        }
     ] * 3
     assert [p["talk_ms"] for p in people] == sorted((p["talk_ms"] for p in people), reverse=True)
     assert abs(sum(p["share"] for p in people) - 1) < 1e-9
@@ -173,6 +181,8 @@ async def test_full_pipeline_and_read_apis(client: AsyncClient, google: FakeGoog
         "participant_id": pid,
         "display_name": "Maya Chen",
         "speaker_label": "Speaker 1",
+        "user_id": None,
+        "member_name": None,
     }
     assert "Maya Chen" in [
         p["display_name"] for p in (await client.get(base)).json()["participants"]

@@ -295,4 +295,62 @@ describe('MeetingsPage', () => {
     expect(urlsOf(spy).some((u) => u.searchParams.get('cursor') === 'c1')).toBe(true);
     expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
   });
+
+  it('shows why an incomplete meeting stopped and retries it from the list', async () => {
+    let retried = false;
+    const spy = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://x');
+      if (init?.method === 'POST') {
+        retried = url.pathname === '/api/v1/meetings/i1/retry';
+        return new Response(JSON.stringify({}), { status: 200 });
+      }
+      const items = url.searchParams.get('status') === 'incomplete' && !retried ? [stopped] : [];
+      const body = { items, next_cursor: null, meta: { counts } };
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    vi.stubGlobal('fetch', spy);
+    const stopped = meeting({
+      id: 'i1',
+      title: 'Broken call',
+      status: 'incomplete',
+      stage: 'transcribing',
+      error: 'Transcription failed.',
+    });
+    renderPage('/meetings?tab=incomplete');
+    expect(await screen.findByText('Transcription failed.')).toBeInTheDocument();
+    expect(screen.getByText('Stopped while: transcribing')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry Broken call' }));
+    expect(await screen.findByText('Retry started. It shows as Processing.')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByText('Transcription failed.')).not.toBeInTheDocument(),
+    );
+    expect(retried).toBe(true);
+  });
+
+  it('keeps the row and shows the error when the retry is refused', async () => {
+    const stopped = meeting({
+      id: 'i1',
+      title: 'Broken call',
+      status: 'incomplete',
+      error: 'Lost audio.',
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'POST') {
+          const error = { code: 'recording_expired', message: 'The recording was deleted.' };
+          return new Response(JSON.stringify({ error }), { status: 409 });
+        }
+        const url = new URL(String(input), 'http://x');
+        const items = url.searchParams.get('status') === 'incomplete' ? [stopped] : [];
+        return new Response(JSON.stringify({ items, next_cursor: null, meta: { counts } }), {
+          status: 200,
+        });
+      }),
+    );
+    renderPage('/meetings?tab=incomplete');
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry Broken call' }));
+    expect(await screen.findByText('The recording was deleted.')).toBeInTheDocument();
+    expect(screen.getByText('Lost audio.')).toBeInTheDocument();
+  });
 });

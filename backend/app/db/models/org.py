@@ -91,6 +91,8 @@ class Recording(OrgBase):
     mime_type: Mapped[str | None] = mapped_column(Text)
     size_bytes: Mapped[int | None] = mapped_column(BigInteger)
     expires_at: Mapped[datetime | None] = _ts()
+    audio_expired_at: Mapped[datetime | None] = _ts()  # set when retention removed the files
+    audio_retention_days: Mapped[int | None] = mapped_column(Integer)  # limit that applied
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
 

@@ -1,10 +1,11 @@
 """Transcribe job: speech to text with speakers, then queue the recap.
 
 The transcript replaces any earlier one (and its participants) in one transaction, so a
-retried job never duplicates rows.
+retried job never duplicates rows. Renamed speakers keep their name and member link.
 """
 
 import logging
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -14,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models.org import Meeting, MeetingParticipant, Recording, TranscriptSegment
 from app.jobs import queue
 from app.jobs.handlers.common import fail_meeting_on_error, mark_incomplete
+from app.jobs.reasons import TRANSCRIBE_ERROR
 from app.jobs.registry import JobContext, NonRetryableJobError, handler
 from app.providers.metering import MeteredBatchStt
 from app.providers.registry import get_batch_stt
@@ -24,7 +26,7 @@ from app.storage import get_storage
 
 logger = logging.getLogger(__name__)
 
-TRANSCRIBE_ERROR = "Transcription failed."
+DEFAULT_NAME_RE = re.compile(r"Speaker \d+")
 
 
 def clean_segments(transcript: Transcript) -> list[tuple[int, int, str | None, str]]:
@@ -42,6 +44,21 @@ def clean_segments(transcript: Transcript) -> list[tuple[int, int, str | None, s
 async def _store_transcript(
     session: AsyncSession, meeting_id: uuid.UUID, rows: list[tuple[int, int, str | None, str]]
 ) -> None:
+    # Names a person chose (or a member link) survive a re-run, matched by speaker label.
+    kept = {
+        label: (name, user_id)
+        for label, name, user_id in await session.execute(
+            select(
+                MeetingParticipant.speaker_label,
+                MeetingParticipant.display_name,
+                MeetingParticipant.user_id,
+            ).where(
+                MeetingParticipant.meeting_id == meeting_id,
+                MeetingParticipant.speaker_label.is_not(None),
+            )
+        )
+        if user_id is not None or (name and not DEFAULT_NAME_RE.fullmatch(name))
+    }
     await session.execute(
         delete(TranscriptSegment).where(TranscriptSegment.meeting_id == meeting_id)
     )
@@ -52,10 +69,12 @@ async def _store_transcript(
     base = datetime.now(UTC)
     for _, _, label, _ in rows:
         if label is not None and label not in participants:
+            old_name, old_user = kept.get(label, (None, None))
             participants[label] = MeetingParticipant(
                 meeting_id=meeting_id,
                 speaker_label=label,
-                display_name=f"Speaker {len(participants) + 1}",
+                display_name=old_name or f"Speaker {len(participants) + 1}",
+                user_id=old_user,
                 created_at=base + timedelta(microseconds=len(participants)),  # keeps the order
             )
     session.add_all(participants.values())

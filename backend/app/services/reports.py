@@ -18,6 +18,8 @@ from app.db.models.org import (
     RecapItem,
     TranscriptSegment,
 )
+from app.db.models.public import User
+from app.services.recap import match_owner, members_of
 
 MAX_NAME_LENGTH = 80
 MAX_FOLLOW_UPS = 500
@@ -84,6 +86,8 @@ class PersonOut(BaseModel):
     participant_id: str
     display_name: str | None
     speaker_label: str | None
+    user_id: str | None = None
+    member_name: str | None = None
     talk_ms: int
     share: float
 
@@ -94,6 +98,7 @@ class PeopleOut(BaseModel):
 
 class ParticipantPatch(BaseModel):
     display_name: str
+    user_id: uuid.UUID | None = None  # link to a member; null unlinks; left out = match by name
 
     @field_validator("display_name")
     @classmethod
@@ -108,6 +113,13 @@ class ParticipantOut(BaseModel):
     participant_id: str
     display_name: str | None
     speaker_label: str | None
+    user_id: str | None = None
+    member_name: str | None = None
+
+
+class MemberOut(BaseModel):
+    user_id: str
+    name: str
 
 
 class FollowUpItemOut(FollowUpOut):
@@ -245,35 +257,48 @@ async def get_people(session: AsyncSession, meeting_id: uuid.UUID) -> PeopleOut:
     talk = func.coalesce(func.sum(TranscriptSegment.end_ms - TranscriptSegment.start_ms), 0)
     rows = (
         await session.execute(
-            select(MeetingParticipant, talk.label("talk_ms"))
+            select(MeetingParticipant, talk.label("talk_ms"), User.name)
             .join(
                 TranscriptSegment,
                 TranscriptSegment.participant_id == MeetingParticipant.id,
                 isouter=True,
             )
+            .join(User, User.id == MeetingParticipant.user_id, isouter=True)
             .where(MeetingParticipant.meeting_id == meeting_id)
-            .group_by(MeetingParticipant.id)
+            .group_by(MeetingParticipant.id, User.name)
             .order_by(talk.desc(), MeetingParticipant.created_at, MeetingParticipant.id)
         )
     ).all()
-    total = sum(int(ms) for _, ms in rows)
+    total = sum(int(ms) for _, ms, _ in rows)
     return PeopleOut(
         people=[
             PersonOut(
                 participant_id=str(p.id),
                 display_name=p.display_name,
                 speaker_label=p.speaker_label,
+                user_id=_opt(p.user_id),
+                member_name=member_name,
                 talk_ms=int(ms),
                 share=int(ms) / total if total else 0.0,
             )
-            for p, ms in rows
+            for p, ms, member_name in rows
         ]
     )
 
 
 async def rename_participant(
-    session: AsyncSession, meeting_id: uuid.UUID, participant_id: uuid.UUID, display_name: str
+    session: AsyncSession,
+    meeting_id: uuid.UUID,
+    participant_id: uuid.UUID,
+    patch: ParticipantPatch,
+    schema_name: str,
 ) -> ParticipantOut:
+    """Rename a speaker and link it to a member; follow-up owners follow the link.
+
+    The member is the one given in user_id, or else the one whose name or email name
+    equals the new display name (when exactly one does). Renaming to a name that matches
+    nobody removes an automatic link.
+    """
     row = await session.scalar(
         select(MeetingParticipant).where(
             MeetingParticipant.id == participant_id, MeetingParticipant.meeting_id == meeting_id
@@ -281,11 +306,67 @@ async def rename_participant(
     )
     if row is None:
         raise AppError("participant_not_found", "Participant not found.", status_code=404)
-    row.display_name = display_name
+    members = await members_of(session, schema_name)
+    old_names = {n for n in (row.display_name, row.speaker_label) if n}
+    old_user = row.user_id
+    new_user: uuid.UUID | None
+    if "user_id" in patch.model_fields_set:
+        new_user = patch.user_id
+        if new_user is not None and new_user not in {m.user_id for m in members}:
+            raise AppError("validation_error", "user_id is not a member of this organization", 400)
+    elif patch.display_name == row.display_name:
+        new_user = old_user
+    else:
+        new_user = match_owner(patch.display_name, members)
+    row.display_name = patch.display_name
+    row.user_id = new_user
     await session.flush()
+    if new_user != old_user or new_user is not None:
+        await _relink_follow_ups(
+            session, meeting_id, old_names, patch.display_name, old_user, new_user
+        )
+    member_name = next((m.name for m in members if m.user_id == new_user), None)
     return ParticipantOut(
-        participant_id=str(row.id), display_name=row.display_name, speaker_label=row.speaker_label
+        participant_id=str(row.id),
+        display_name=row.display_name,
+        speaker_label=row.speaker_label,
+        user_id=_opt(new_user),
+        member_name=member_name,
     )
+
+
+async def _relink_follow_ups(
+    session: AsyncSession,
+    meeting_id: uuid.UUID,
+    old_names: set[str],
+    new_name: str,
+    old_user: uuid.UUID | None,
+    new_user: uuid.UUID | None,
+) -> None:
+    """Point follow-ups owned by this speaker at the linked member (or off a removed one)."""
+    old_keys = {n.strip().casefold() for n in old_names}
+    new_key = new_name.strip().casefold()
+    rows = await session.scalars(
+        select(FollowUp).where(FollowUp.meeting_id == meeting_id, FollowUp.owner_name.is_not(None))
+    )
+    for follow_up in rows:
+        key = (follow_up.owner_name or "").strip().casefold()
+        if key not in old_keys and key != new_key:
+            continue
+        if new_user is not None:
+            follow_up.owner_user_id = new_user
+            follow_up.owner_name = new_name
+        elif old_user is not None and follow_up.owner_user_id == old_user:
+            follow_up.owner_user_id = None
+            follow_up.owner_name = new_name
+    await session.flush()
+
+
+async def list_members(session: AsyncSession, schema_name: str) -> list[MemberOut]:
+    return [
+        MemberOut(user_id=str(m.user_id), name=m.name)
+        for m in await members_of(session, schema_name)
+    ]
 
 
 def _follow_up_query() -> Select[FollowUp, str]:

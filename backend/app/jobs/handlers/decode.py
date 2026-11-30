@@ -14,12 +14,12 @@ from sqlalchemy import select, update
 from app.core.settings import get_settings
 from app.db.models.org import Meeting, Recording
 from app.jobs import queue
+from app.jobs.reasons import DECODE_ERROR
 from app.jobs.registry import JobContext, NonRetryableJobError, handler
 from app.storage import get_storage, iter_file, meeting_key
 
 logger = logging.getLogger(__name__)
 
-DECODE_ERROR = "Could not read the audio in this file."
 AUDIO_NAME = "audio.wav"
 STDERR_TAIL = 500
 

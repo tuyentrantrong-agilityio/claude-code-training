@@ -1,14 +1,11 @@
 """Handler registry: job kind -> async handler."""
 
-import logging
 import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncSession
-
-logger = logging.getLogger(__name__)
 
 SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
@@ -55,11 +52,6 @@ async def dispatch(kind: str, ctx: JobContext) -> None:
     if fn is None:
         raise UnknownJobKindError(kind)
     await fn(ctx)
-
-
-@handler("cleanup")
-async def cleanup(ctx: JobContext) -> None:
-    logger.info("cleanup job %s in %s: nothing to do", ctx.job_id, ctx.schema_name)
 
 
 __all__ = [

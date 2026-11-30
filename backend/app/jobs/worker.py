@@ -5,17 +5,21 @@ import contextlib
 import logging
 import signal
 import socket
+import time
 import uuid
 from datetime import timedelta
 from functools import partial
 
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.settings import get_settings
+from app.db.models.org import Meeting
 from app.db.models.public import Organization
 from app.db.session import get_engine, get_sessionmaker, tenant_session
 from app.jobs import handlers as _handlers  # noqa: F401  (registers the job handlers)
 from app.jobs import queue
+from app.jobs.reasons import JOB_FAILURE_REASON
 from app.jobs.registry import (
     JobContext,
     NonRetryableJobError,
@@ -24,6 +28,8 @@ from app.jobs.registry import (
 )
 
 logger = logging.getLogger(__name__)
+
+SCHEDULE_CHECK_SECONDS = 60.0
 
 
 class Worker:
@@ -38,6 +44,7 @@ class Worker:
         self.max_attempts = max_attempts or settings.job_max_attempts
         self.stale_after = stale_after or timedelta(seconds=settings.job_stale_after_seconds)
         self._stop = asyncio.Event()
+        self._next_schedule = 0.0
 
     def stop(self) -> None:
         self._stop.set()
@@ -72,6 +79,22 @@ class Worker:
             logger.warning("requeued %d stale job(s)", total)
         return total
 
+    async def schedule_cleanups(self) -> int:
+        """Queue the retention cleanup job for each org that is due; return how many."""
+        settings = get_settings()
+        if settings.recording_retention_days <= 0:
+            return 0
+        interval = timedelta(seconds=settings.cleanup_interval_seconds)
+        queued = 0
+        for schema in await self._schemas():
+            try:
+                async with tenant_session(schema) as session:
+                    if await queue.enqueue_periodic(session, "cleanup", schema, interval):
+                        queued += 1
+            except Exception:
+                logger.exception("could not schedule cleanup in schema %s", schema)
+        return queued
+
     async def _process_schema(self, schema: str) -> bool:
         async with tenant_session(schema) as session:
             job = await queue.claim_next(session, self.worker_id)
@@ -104,8 +127,26 @@ class Worker:
             logger.info("job %s kind=%s schema=%s succeeded", job_id, kind, schema)
             return True
         async with tenant_session(schema) as session:
-            await queue.mark_failed(session, job_id, error, max_attempts)
+            final = await queue.mark_failed(session, job_id, error, max_attempts)
+            if final and job.meeting_id is not None:
+                await self._fail_meeting(session, job.meeting_id, kind)
         return True
+
+    @staticmethod
+    async def _fail_meeting(session: AsyncSession, meeting_id: uuid.UUID, kind: str) -> None:
+        """Safety net: a job that failed for good must not leave its meeting "processing".
+
+        Handlers normally set a reason themselves; this covers errors they did not catch.
+        The reason is a fixed short text, never the exception.
+        """
+        reason = JOB_FAILURE_REASON.get(kind)
+        if reason is None:
+            return
+        await session.execute(
+            update(Meeting)
+            .where(Meeting.id == meeting_id, Meeting.status == "processing")
+            .values(status="incomplete", error=reason)
+        )
 
     async def run_forever(self, poll_interval: float | None = None) -> None:
         interval = (
@@ -115,6 +156,9 @@ class Worker:
         while not self._stop.is_set():
             try:
                 await self.recover_stale()
+                if time.monotonic() >= self._next_schedule:
+                    self._next_schedule = time.monotonic() + SCHEDULE_CHECK_SECONDS
+                    await self.schedule_cleanups()
                 busy = await self.run_once()
             except Exception:
                 logger.exception("worker loop error")

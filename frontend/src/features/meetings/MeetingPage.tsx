@@ -7,7 +7,7 @@ import { ApiError } from '../../lib/api';
 import { errorText, useLoad } from '../../lib/useLoad';
 import { deleteMeeting, retryMeeting, subscribeMeetingEvents } from './api';
 import { MeetingHeader } from './MeetingHeader';
-import { getMeeting, renameMeeting, type MeetingDetail } from './report-api';
+import { changeLanguage, getMeeting, renameMeeting, type MeetingDetail } from './report-api';
 import { ReportView } from './ReportView';
 import { dangerButton, primaryButton, subtleButton } from './report-styles';
 import { stageLabel, STAGE_ORDER } from './stages';
@@ -65,6 +65,9 @@ function Incomplete({
       <p role="alert" className="text-bad">
         {meeting.error ?? 'Processing stopped before the report was ready.'}
       </p>
+      {meeting.stage && (
+        <p className="text-muted">Stopped while: {stageLabel(meeting.stage).toLowerCase()}</p>
+      )}
       <div className="flex flex-wrap gap-2.5">
         <button type="button" className={primaryButton} disabled={busy} onClick={onRetry}>
           Process what was saved
@@ -155,6 +158,10 @@ export default function MeetingPage() {
         onRename={async (title) => {
           await renameMeeting(id, title);
           update((m) => ({ ...m, title }));
+        }}
+        onChangeLanguage={async (language) => {
+          const next = await changeLanguage(id, language);
+          update((m) => ({ ...m, ...next }));
         }}
       />
       {meeting.status === 'processing' && <Processing meeting={meeting} />}

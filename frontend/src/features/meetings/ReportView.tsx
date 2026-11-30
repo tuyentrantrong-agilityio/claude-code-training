@@ -136,21 +136,23 @@ export function ReportView({ meeting, onParticipantRenamed }: ReportViewProps) {
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_340px] items-start gap-5 max-[980px]:grid-cols-1">
-      <audio
-        ref={audioRef}
-        hidden
-        preload="metadata"
-        src={audioUrl(id)}
-        onTimeUpdate={syncTime}
-        onSeeked={syncTime}
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)}
-        onLoadedMetadata={() => {
-          const d = audioRef.current?.duration ?? 0;
-          if (Number.isFinite(d)) setAudioTotal(d);
-        }}
-      />
+      {!meeting.audio_expired && (
+        <audio
+          ref={audioRef}
+          hidden
+          preload="metadata"
+          src={audioUrl(id)}
+          onTimeUpdate={syncTime}
+          onSeeked={syncTime}
+          onPlay={() => setPlaying(true)}
+          onPause={() => setPlaying(false)}
+          onEnded={() => setPlaying(false)}
+          onLoadedMetadata={() => {
+            const d = audioRef.current?.duration ?? 0;
+            if (Number.isFinite(d)) setAudioTotal(d);
+          }}
+        />
+      )}
       <div className="flex min-w-0 flex-col gap-4">
         <div
           role="tablist"
@@ -211,6 +213,8 @@ export function ReportView({ meeting, onParticipantRenamed }: ReportViewProps) {
 
       <SidePanel
         meetingId={id}
+        audioExpired={meeting.audio_expired}
+        retentionDays={meeting.audio_retention_days}
         speaker={current?.speaker ?? null}
         fallbackName={meeting.title}
         playing={playing}

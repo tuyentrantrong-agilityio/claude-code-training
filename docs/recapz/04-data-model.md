@@ -110,6 +110,8 @@ Index: `(status, started_at desc)`, trigram or full-text on `title` for search.
 | mime_type | text | |
 | size_bytes | bigint | |
 | expires_at | timestamptz | retention |
+| audio_expired_at | timestamptz | set by the cleanup job when the audio files were deleted (paths are then null) |
+| audio_retention_days | integer | the `RECORDING_RETENTION_DAYS` limit that applied |
 
 ### meeting_participants
 | Column | Type | Notes |
@@ -189,7 +191,7 @@ Index: GIN on `tsv`, HNSW on `embedding`.
 |---|---|---|
 | id | uuid PK | |
 | meeting_id | uuid FK meetings | nullable for non-meeting jobs |
-| kind | text | `decode`, `transcribe`, `recap`, `index`, `cleanup` |
+| kind | text | `decode`, `transcribe`, `recap`, `index`, `cleanup` (no meeting; queued about hourly per org when retention is on) |
 | state | text | `queued`, `running`, `succeeded`, `failed` |
 | attempts | integer | |
 | run_after | timestamptz | backoff |
@@ -204,7 +206,7 @@ from running twice.
 | Column | Type | Notes |
 |---|---|---|
 | id | uuid PK | |
-| meeting_id | uuid | nullable |
+| meeting_id | uuid | nullable; set to null when the meeting is deleted, the row is kept |
 | function | text | `stt_batch`, `llm`, `embedding`, ... |
 | provider | text | |
 | units | numeric | seconds of audio or tokens |
