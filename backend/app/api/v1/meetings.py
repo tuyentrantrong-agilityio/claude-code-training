@@ -12,7 +12,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, File, Form, Query, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, field_validator
-from sqlalchemy import delete, select
+from sqlalchemy import select
 
 from app.api.deps import CsrfSession, Current, Db
 from app.core.errors import AppError
@@ -113,13 +113,13 @@ async def list_meetings(
 async def get_meeting(meeting_id: uuid.UUID, current: Current) -> svc.MeetingDetailOut:
     async with tenant_session(current.schema_name) as session:
         meeting = await svc.get_meeting(session, meeting_id)
-        people = await svc.participants_for(session, [meeting_id])
-        return svc.to_detail(meeting, people[meeting_id])
+        return await svc.detail_for(session, meeting, current)
 
 
 class MeetingPatch(BaseModel):
     title: str | None = None
     summary: str | None = None
+    language: Literal["en", "vi"] | None = None
 
     @field_validator("title")
     @classmethod
@@ -145,28 +145,18 @@ async def patch_meeting(
         if "summary" in body.model_fields_set:
             meeting.summary = body.summary
             meeting.summary_edited_at = datetime.now(UTC)
+        if body.language is not None and body.language != meeting.language:
+            await svc.change_language(session, meeting, body.language, current)
         await session.flush()
-        people = await svc.participants_for(session, [meeting_id])
-        return svc.to_detail(meeting, people[meeting_id])
+        return await svc.detail_for(session, meeting, current)
 
 
 @router.delete("/{meeting_id}", status_code=204)
 async def delete_meeting(meeting_id: uuid.UUID, current: CsrfSession) -> Response:
     async with tenant_session(current.schema_name) as session:
         await svc.get_meeting(session, meeting_id)
-        recording = await session.scalar(
-            select(Recording).where(Recording.meeting_id == meeting_id)
-        )
-        keys = []
-        if recording is not None:
-            keys = [k for k in (recording.original_path, recording.audio_path) if k]
-        await session.execute(delete(Meeting).where(Meeting.id == meeting_id))
-    storage = get_storage()
-    for key in keys:
-        try:
-            await storage.delete(key)
-        except OSError:
-            logger.warning("could not delete stored file %s", key)
+        keys = await svc.delete_meeting_rows(session, meeting_id)
+    await svc.delete_files(keys)
     return Response(status_code=204)
 
 
@@ -181,13 +171,15 @@ async def retry_meeting(meeting_id: uuid.UUID, current: CsrfSession) -> svc.Meet
         if meeting.status != "incomplete":
             raise AppError("not_retryable", "Only incomplete meetings can be retried.", 409)
         stage = meeting.stage or "uploading"
+        recording = await svc.get_recording(session, meeting_id)
+        if recording and recording.audio_expired_at and stage in svc.AUDIO_STAGES:
+            raise svc.recording_expired()
         meeting.stage = stage
         meeting.status = "processing"
         meeting.error = None
         await session.flush()
         await queue.enqueue(session, svc.STAGE_JOB[stage], meeting_id)
-        people = await svc.participants_for(session, [meeting_id])
-        return svc.to_detail(meeting, people[meeting_id])
+        return await svc.detail_for(session, meeting, current)
 
 
 def _sse(event: str, data: dict[str, Any]) -> str:
@@ -234,9 +226,10 @@ async def meeting_events(meeting_id: uuid.UUID, current: Current, db: Db) -> Str
 async def meeting_audio(meeting_id: uuid.UUID, request: Request, current: Current) -> Response:
     async with tenant_session(current.schema_name) as session:
         await svc.get_meeting(session, meeting_id)
-        audio_key = await session.scalar(
-            select(Recording.audio_path).where(Recording.meeting_id == meeting_id)
-        )
+        recording = await svc.get_recording(session, meeting_id)
+    if recording is not None and recording.audio_expired_at is not None:
+        raise AppError("audio_expired", "The recording was deleted.", status_code=410)
+    audio_key = recording.audio_path if recording else None
     storage = get_storage()
     if not audio_key or not await storage.exists(audio_key):
         raise AppError("audio_not_found", "Audio is not ready yet.", status_code=404)

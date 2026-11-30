@@ -1,5 +1,8 @@
 import { fmtDay } from '../../lib/format';
+import type { Language } from './api';
 import type { MeetingDetail } from './report-api';
+
+export const LANGUAGE_NAMES: Record<Language, string> = { en: 'English', vi: 'Vietnamese' };
 
 /** "<weekday, month day> . <time> . <platform> . <N min>" with the parts that exist. */
 export function meetingMeta(meeting: MeetingDetail): string {

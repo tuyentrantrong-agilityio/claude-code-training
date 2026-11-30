@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Self
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_SECRET_KEY = "dev-only-secret-key-do-not-use-in-production"
@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     worker_poll_interval_seconds: float = 2.0
     job_max_attempts: int = 3
     job_stale_after_seconds: int = 600
+    recording_retention_days: int = Field(default=0, ge=0)  # 0 keeps recordings forever
+    cleanup_interval_seconds: int = Field(default=3600, ge=1)
+    cleanup_batch_size: int = Field(default=100, ge=1)
     provider_stt_batch: str = "fake"
     provider_stt_stream: str = "fake"
     provider_llm: str = "fake"

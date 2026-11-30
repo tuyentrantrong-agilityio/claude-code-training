@@ -144,15 +144,39 @@ function AskBox({ meetingId }: { meetingId: string }) {
   );
 }
 
+function RecordingDeleted({ days }: { days: number | null }) {
+  const text =
+    days === null
+      ? 'Recording deleted'
+      : `Recording deleted after ${days} ${days === 1 ? 'day' : 'days'}`;
+  return (
+    <section className={card} aria-label="Player">
+      <p className="text-muted">{text}</p>
+      <small className="text-muted">The transcript and recap are kept.</small>
+    </section>
+  );
+}
+
 export function SidePanel({
   meetingId,
   chapters,
   onChapter,
+  audioExpired,
+  retentionDays,
   ...player
-}: PlayerProps & { meetingId: string; onChapter: (seconds: number) => void }) {
+}: PlayerProps & {
+  meetingId: string;
+  onChapter: (seconds: number) => void;
+  audioExpired: boolean;
+  retentionDays: number | null;
+}) {
   return (
     <aside className="flex flex-col gap-4">
-      <Player {...player} chapters={chapters} />
+      {audioExpired ? (
+        <RecordingDeleted days={retentionDays} />
+      ) : (
+        <Player {...player} chapters={chapters} />
+      )}
       <section className={card} aria-labelledby="chapters-title">
         <h2 id="chapters-title" className={`${cardTitle} mb-2`}>
           Chapters

@@ -12,20 +12,21 @@ from sqlalchemy import select
 
 from app.core.settings import get_settings
 from app.db.models.org import Meeting, MeetingParticipant, TranscriptSegment
-from app.db.models.public import Membership, Organization, User
 from app.jobs import queue
 from app.jobs.handlers.common import fail_meeting_on_error, mark_incomplete
+from app.jobs.reasons import RECAP_ERROR
 from app.jobs.registry import JobContext, NonRetryableJobError, handler
 from app.providers.metering import MeteredLlm
 from app.providers.registry import get_llm
 from app.services.recap import (
     NO_SPEECH_SUMMARY,
     UNKNOWN_SPEAKER,
-    Member,
     PromptLine,
     Recap,
     RecapParseError,
     build_messages,
+    linked_speakers,
+    members_of,
     parse_recap,
     replace_recap,
     validate_recap,
@@ -33,7 +34,6 @@ from app.services.recap import (
 
 logger = logging.getLogger(__name__)
 
-RECAP_ERROR = "Could not generate the recap."
 PARSE_ATTEMPTS = 2
 
 
@@ -68,17 +68,12 @@ async def recap(ctx: JobContext) -> None:
             )
         ).all()
         lines = [PromptLine(s, name or label or UNKNOWN_SPEAKER, t) for s, t, name, label in rows]
-        members = [
-            Member(uid, name, email)
-            for uid, name, email in await session.execute(
-                select(User.id, User.name, User.email)
-                .join(Membership, Membership.user_id == User.id)
-                .join(Organization, Organization.id == Membership.organization_id)
-                .where(Organization.schema_name == ctx.schema_name)
-            )
-        ]
+        members = await members_of(session, ctx.schema_name)
+        speakers = await linked_speakers(session, meeting_id)
         if not lines:
-            await replace_recap(session, meeting, Recap(summary=NO_SPEECH_SUMMARY), members)
+            await replace_recap(
+                session, meeting, Recap(summary=NO_SPEECH_SUMMARY), members, speakers
+            )
             await queue.enqueue(session, "index", meeting_id)
             return
         llm = MeteredLlm(get_llm(), session, meeting_id)
@@ -94,7 +89,7 @@ async def recap(ctx: JobContext) -> None:
         else:
             starts = [line.start_ms for line in lines]
             checked = validate_recap(parsed, starts, meeting.duration_ms)
-            await replace_recap(session, meeting, checked, members)
+            await replace_recap(session, meeting, checked, members, speakers)
             await queue.enqueue(session, "index", meeting_id)
     if parse_error is not None:
         if ctx.attempts >= min(PARSE_ATTEMPTS, ctx.max_attempts):

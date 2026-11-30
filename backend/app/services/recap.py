@@ -11,7 +11,8 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models.org import FollowUp, Meeting, RecapItem
+from app.db.models.org import FollowUp, Meeting, MeetingParticipant, RecapItem
+from app.db.models.public import Membership, Organization, User
 from app.providers.types import RECAP_MARKER, ChatMessage
 
 NO_SPEECH_SUMMARY = "No speech was detected in this recording."
@@ -192,6 +193,37 @@ class Member:
     email: str
 
 
+async def members_of(session: AsyncSession, schema_name: str) -> list[Member]:
+    """Members of the organization that owns the schema (public tables are on the path)."""
+    rows = await session.execute(
+        select(User.id, User.name, User.email)
+        .join(Membership, Membership.user_id == User.id)
+        .join(Organization, Organization.id == Membership.organization_id)
+        .where(Organization.schema_name == schema_name)
+        .order_by(User.name, User.email)
+    )
+    return [Member(uid, name, email) for uid, name, email in rows]
+
+
+async def linked_speakers(session: AsyncSession, meeting_id: uuid.UUID) -> dict[str, uuid.UUID]:
+    """Speaker names and labels linked to a member, lower-cased, for follow-up owners."""
+    rows = await session.execute(
+        select(
+            MeetingParticipant.display_name,
+            MeetingParticipant.speaker_label,
+            MeetingParticipant.user_id,
+        ).where(
+            MeetingParticipant.meeting_id == meeting_id, MeetingParticipant.user_id.is_not(None)
+        )
+    )
+    found: dict[str, uuid.UUID] = {}
+    for name, label, user_id in rows:
+        for text in (name, label):
+            if text and text.strip() and user_id is not None:
+                found[text.strip().casefold()] = user_id
+    return found
+
+
 def match_owner(owner: str | None, members: list[Member]) -> uuid.UUID | None:
     """Member whose name or email local part equals owner (case-insensitive), if unique."""
     wanted = (owner or "").strip().casefold()
@@ -226,13 +258,19 @@ async def clear_recap(session: AsyncSession, meeting_id: uuid.UUID) -> None:
 
 
 async def replace_recap(
-    session: AsyncSession, meeting: Meeting, recap: Recap, members: list[Member]
+    session: AsyncSession,
+    meeting: Meeting,
+    recap: Recap,
+    members: list[Member],
+    speakers: dict[str, uuid.UUID] | None = None,
 ) -> None:
     """Write the recap in the caller's transaction and move the meeting to the "filing" stage.
 
     The summary is only set when the user has not edited it. Follow-ups the user already
     marked done are kept; a new follow-up with the same text as a kept one is not added.
+    An owner who is a speaker linked to a member (speakers) is that member.
     """
+    speakers = speakers or {}
     await clear_recap(session, meeting.id)
     if meeting.summary_edited_at is None:
         meeting.summary = recap.summary or None
@@ -270,7 +308,7 @@ async def replace_recap(
                 meeting_id=meeting.id,
                 text=item.text.strip(),
                 owner_name=owner,
-                owner_user_id=match_owner(owner, members),
+                owner_user_id=speakers.get((owner or "").casefold()) or match_owner(owner, members),
                 at_ms=item.at_ms,
                 state="open",
                 origin="recap",

@@ -51,16 +51,17 @@ is the reviewed source until then.
 |---|---|---|
 | GET | `/meetings?status=&q=&folder_id=` | List with counts per status in `meta` |
 | POST | `/meetings/uploads` | Multipart: `file`, `language`, optional `title`. Returns the meeting (status processing) |
-| GET | `/meetings/{id}` | Header data: title, status, stage, error, duration, participants |
-| PATCH | `/meetings/{id}` | Rename, edit `summary`, set `folder_id` (later) |
+| GET | `/meetings/{id}` | Header data: title, status, stage, error, duration, participants, `audio_expired`, `audio_retention_days`, `can_change_language` |
+| PATCH | `/meetings/{id}` | Rename, edit `summary`, change `language` (runs the pipeline again), set `folder_id` (later) |
 | DELETE | `/meetings/{id}` | Delete with recording and index |
 | POST | `/meetings/{id}/retry` | Retry the failed stage |
 | GET | `/meetings/{id}/events` | SSE: `stage` and `status` events while processing |
 | GET | `/meetings/{id}/recap` | Summary, follow-ups, key points, chapters, highlights, questions |
 | GET | `/meetings/{id}/transcript?q=` | Segments with speaker, optional search |
 | GET | `/meetings/{id}/people` | Talk share per participant |
-| PATCH | `/meetings/{id}/participants/{pid}` | Rename a speaker |
-| GET | `/meetings/{id}/audio` | Audio stream, supports `Range` |
+| PATCH | `/meetings/{id}/participants/{pid}` | Rename a speaker and link it to a member |
+| GET | `/meetings/{id}/audio` | Audio stream, supports `Range`; `410 audio_expired` after retention removed it |
+| GET | `/members` | Members of the organization, `[{user_id, name}]` (no email), for linking speakers |
 | GET | `/meetings/{id}/export/transcript.txt` | Download |
 | GET | `/meetings/{id}/export/recap.md` | Download |
 
@@ -129,13 +130,60 @@ total of all participants (`0` when the total is 0).
 
 ```json
 {"people": [{"participant_id": "uuid", "display_name": "Speaker 1",
-             "speaker_label": "Speaker 1", "talk_ms": 3600, "share": 0.5}]}
+             "speaker_label": "Speaker 1", "user_id": null, "member_name": null,
+             "talk_ms": 3600, "share": 0.5}]}
 ```
 
 `PATCH /meetings/{id}/participants/{pid}` body `{"display_name": "Maya Chen"}` (trimmed,
-1 to 80 characters, otherwise `400 validation_error`; needs the CSRF header). Returns
-`{"participant_id": "uuid", "display_name": "Maya Chen", "speaker_label": "Speaker 1"}`.
+1 to 80 characters, otherwise `400 validation_error`; needs the CSRF header) and an optional
+`"user_id"`. Returns `{"participant_id": "uuid", "display_name": "Maya Chen",
+"speaker_label": "Speaker 1", "user_id": "uuid or null", "member_name": "Maya Chen or null"}`.
 Unknown `pid` (or one of another meeting): `404 participant_not_found`.
+
+Speaker labels: a speaker without a chosen name is shown as `Speaker 1`, `Speaker 2`, ... in
+order of first appearance, whatever label the speech provider used (`speaker_label` keeps
+the provider label).
+
+Linking to a member: with `user_id` the speaker is linked to that member (a user that is not a
+member of the organization is `400 validation_error`); `"user_id": null` removes the link.
+Without `user_id` the new name is matched against the members (full name or the part of the
+email before `@`, case-insensitive, only when exactly one member matches); no match removes
+an automatic link, and sending the same name again keeps the link. The link sets the owner
+of the meeting's follow-ups that name this speaker (the old name, the label or the new name):
+`owner_user_id` becomes the member and `owner_name` the new name; removing the link clears
+`owner_user_id` again. A recap that is generated later resolves a speaker's name to the
+linked member too. Renamed or linked speakers keep their name and link when the transcript
+is created again (retry of transcribe, language change), matched by `speaker_label`.
+
+`GET /members` returns `[{"user_id": "uuid", "name": "Maya Chen"}]` for the signed-in
+organization, ordered by name; any member can call it.
+
+`PATCH /meetings/{id}` with `"language": "en" | "vi"` (other values: validation error) is
+allowed for the meeting owner (the user who uploaded it) and organization owners
+(`403 owner_only` otherwise). The same language is a no-op. A different language sets the
+meeting to `processing`, stage `transcribing`, clears the error and queues transcribe, then
+recap and index run as usual; the response is the meeting detail. Refused with
+`409 stage_already_running` while the meeting is processing, `409 recording_expired` when
+retention removed the audio, and `409 audio_not_ready` when the audio was not decoded.
+The transcript, recap items and search chunks are replaced (never duplicated); an edited
+summary and follow-ups marked done are kept. `can_change_language` in the meeting detail
+tells the UI whether the current user may do this.
+
+Recording retention: `RECORDING_RETENTION_DAYS` (default `0`, keep forever). When it is
+above 0 the worker queues a `cleanup` job for each organization about once per hour
+(`CLEANUP_INTERVAL_SECONDS`; one job at a time across workers). The job deletes the audio
+files (original and decoded) of meetings that are not processing and started more than that
+many days ago, and marks the recording as expired. Transcript, recap, follow-ups and the
+search index stay. The meeting detail then has `"audio_expired": true` and
+`"audio_retention_days": <limit that applied>`; the report page shows "Recording deleted
+after N days" instead of the player, and `GET /meetings/{id}/audio` is `410 audio_expired`.
+`POST /meetings/{id}/retry` for an expired recording is `409 recording_expired` when the
+failed stage needs the audio (uploading, transcribing); later stages can still run.
+
+Deleting a meeting (`DELETE /meetings/{id}`) removes its files and, by cascade, its
+transcript segments, participants, recap items, follow-ups, search chunks, citations, jobs
+and recording row. Chats that were scoped to the meeting stay with an empty scope. Usage
+events stay for cost reports with `meeting_id` set to null.
 
 `GET /meetings/{id}/export/transcript.txt` is `text/plain; charset=utf-8` with
 `Content-Disposition: attachment; filename="<title-slug>-transcript.txt"`, one line per
@@ -156,6 +204,15 @@ recording.` Failures end as `incomplete` with the error `Transcription failed.` 
 `Could not generate the recap.` or `Could not index the meeting for search.`; `POST /meetings/{id}/retry` runs the failed stage again.
 Running the recap again replaces recap items and open follow-ups; follow-ups already marked
 done are kept.
+
+Reliability: every stage is safe to run again. Transcribe replaces segments and participants,
+recap replaces recap items and open follow-ups, and index replaces search chunks, each in one
+transaction, so a failure leaves the earlier data and a retry never duplicates rows. The
+failure reason in `error` is a fixed short text per stage (never an exception or stack trace);
+the detail is kept in the job only. A job that fails for good always ends its meeting as
+`incomplete` with the reason of its stage (`Could not read the audio in this file.` for decode),
+and `stage` says where it stopped. The Incomplete tab and the meeting page show the reason, the
+stage and a Retry action.
 
 ## 4. Follow-ups
 

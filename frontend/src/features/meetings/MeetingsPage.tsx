@@ -7,6 +7,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { useToast } from '../../components/toast-context';
 import {
   listMeetings,
+  retryMeeting,
   subscribeMeetingEvents,
   type MeetingStatus,
   type MeetingSummary,
@@ -50,6 +51,7 @@ function MeetingRow({ meeting }: { meeting: MeetingSummary }) {
   if (meeting.status === 'ready') second = meeting.summary_preview ?? '';
   else if (meeting.status === 'processing') second = `Working on it: ${stageLabel(meeting.stage)}`;
   else second = meeting.error ?? 'Processing stopped before the report was ready.';
+  const stoppedAt = meeting.status === 'incomplete' && meeting.stage ? meeting.stage : null;
 
   return (
     <Link
@@ -65,6 +67,11 @@ function MeetingRow({ meeting }: { meeting: MeetingSummary }) {
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <b className="truncate">{meeting.title}</b>
         <span className="truncate text-[0.9rem] text-muted">{second}</span>
+        {stoppedAt && (
+          <span className="truncate text-[0.82rem] text-muted">
+            Stopped while: {stageLabel(stoppedAt).toLowerCase()}
+          </span>
+        )}
       </span>
       {meeting.status === 'ready' && (
         <>
@@ -84,6 +91,33 @@ function MeetingRow({ meeting }: { meeting: MeetingSummary }) {
   );
 }
 
+function IncompleteRow({
+  meeting,
+  busy,
+  onRetry,
+}: {
+  meeting: MeetingSummary;
+  busy: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-2.5">
+      <div className="min-w-0 flex-1">
+        <MeetingRow meeting={meeting} />
+      </div>
+      <button
+        type="button"
+        aria-label={`Retry ${meeting.title}`}
+        disabled={busy}
+        onClick={onRetry}
+        className="h-[34px] cursor-pointer rounded-control border border-line bg-surface px-3 text-[0.85rem] font-semibold text-ink hover:bg-sunken disabled:cursor-default disabled:opacity-60"
+      >
+        Retry
+      </button>
+    </div>
+  );
+}
+
 const primaryButton =
   'inline-flex h-[38px] cursor-pointer items-center gap-2 rounded-control border-0 bg-accent px-4 font-semibold text-accent-ink';
 
@@ -100,6 +134,7 @@ export default function MeetingsPage() {
   const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
   const [counts, setCounts] = useState<StatusCounts | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [retrying, setRetrying] = useState<string | null>(null);
   const inserted = useRef<MeetingSummary | null>(null);
   const subs = useRef(new Map<string, () => void>());
   const shown = useRef<MeetingSummary[]>([]);
@@ -253,6 +288,19 @@ export default function MeetingsPage() {
     }
   };
 
+  const retry = async (id: string) => {
+    setRetrying(id);
+    try {
+      await retryMeeting(id);
+      toast('Retry started. It shows as Processing.');
+      setVersion((v) => v + 1);
+    } catch (error) {
+      toast(errorText(error));
+    } finally {
+      setRetrying(null);
+    }
+  };
+
   const total = counts ? counts.ready + counts.processing + counts.incomplete : null;
   const noMeetingsAtAll = total === 0 && q === '' && !loading && !currentFailure;
 
@@ -336,9 +384,18 @@ export default function MeetingsPage() {
 
           {current && current.items.length > 0 && (
             <div className="flex flex-col gap-2.5">
-              {current.items.map((m) => (
-                <MeetingRow key={m.id} meeting={m} />
-              ))}
+              {current.items.map((m) =>
+                m.status === 'incomplete' ? (
+                  <IncompleteRow
+                    key={m.id}
+                    meeting={m}
+                    busy={retrying === m.id}
+                    onRetry={() => void retry(m.id)}
+                  />
+                ) : (
+                  <MeetingRow key={m.id} meeting={m} />
+                ),
+              )}
             </div>
           )}
 

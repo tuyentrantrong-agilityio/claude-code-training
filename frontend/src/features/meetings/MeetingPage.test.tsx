@@ -72,6 +72,9 @@ const meeting: MeetingDetail = {
     { id: 'p1', display_name: 'Alex Rivera' },
     { id: 'p2', display_name: 'Sam Lee' },
   ],
+  audio_expired: false,
+  audio_retention_days: null,
+  can_change_language: true,
 };
 
 const recap: Recap = {
@@ -122,10 +125,20 @@ const people: Person[] = [
     participant_id: 'p1',
     display_name: 'Alex Rivera',
     speaker_label: 'S1',
+    user_id: null,
+    member_name: null,
     talk_ms: 1,
     share: 0.6,
   },
-  { participant_id: 'p2', display_name: 'Sam Lee', speaker_label: 'S2', talk_ms: 1, share: 0.4 },
+  {
+    participant_id: 'p2',
+    display_name: 'Sam Lee',
+    speaker_label: 'S2',
+    user_id: null,
+    member_name: null,
+    talk_ms: 1,
+    share: 0.4,
+  },
 ];
 
 const readyRoutes: FetchRoutes = {
@@ -420,7 +433,7 @@ describe('MeetingPage people', () => {
     expect(await screen.findByText('60%')).toBeInTheDocument();
     expect(screen.getByText('40%')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Sam Lee' }));
-    const input = screen.getByRole('textbox', { name: 'Participant name' });
+    const input = screen.getByRole('combobox', { name: 'Participant name' });
     fireEvent.change(input, { target: { value: 'Samantha Lee' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() =>
@@ -431,6 +444,152 @@ describe('MeetingPage people', () => {
     expect((init?.headers as Record<string, string>)['X-CSRF-Token']).toBe('csrf-123');
     await waitFor(() => expect(callsTo(spy, 'GET', '/meetings/m1/transcript')).toHaveLength(2));
     await waitFor(() => expect(callsTo(spy, 'GET', '/meetings/m1/people')).toHaveLength(2));
+  });
+});
+
+describe('MeetingPage people and members', () => {
+  it('suggests member names and shows the linked member', async () => {
+    mockFetch({
+      ...readyRoutes,
+      'GET /meetings/m1/people': {
+        body: {
+          people: [
+            { ...people[0], user_id: 'u9', member_name: 'Maya Chen' },
+            { ...people[1], display_name: 'Speaker 2' },
+          ],
+        },
+      },
+      'GET /members': {
+        body: [
+          { user_id: 'u9', name: 'Maya Chen' },
+          { user_id: 'u1', name: 'Alex Rivera' },
+        ],
+      },
+    });
+    renderAt('/meetings/m1?tab=people');
+    expect(await screen.findByText('Linked to Maya Chen')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Speaker 2' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Speaker 2' }));
+    const input = screen.getByRole('combobox', { name: 'Participant name' });
+    const listId = input.getAttribute('list');
+    await waitFor(() =>
+      expect(document.querySelectorAll(`datalist#${CSS.escape(listId ?? '')} option`)).toHaveLength(
+        2,
+      ),
+    );
+  });
+});
+
+describe('MeetingPage language', () => {
+  it('asks to confirm, then changes the language and shows processing', async () => {
+    const spy = mockFetch({
+      ...readyRoutes,
+      'PATCH /meetings/m1': (init) => ({
+        body: {
+          ...meeting,
+          ...JSON.parse(String(init.body)),
+          status: 'processing',
+          stage: 'transcribing',
+        },
+      }),
+    });
+    renderAt();
+    const select = await screen.findByRole('combobox', { name: 'Meeting language' });
+    expect(select).toHaveValue('en');
+    fireEvent.change(select, { target: { value: 'vi' } });
+    const dialog = screen.getByRole('dialog', { name: 'Change language to Vietnamese?' });
+    expect(callsTo(spy, 'PATCH', '/meetings/m1')).toHaveLength(0);
+    expect(within(dialog).getByText(/created again in Vietnamese/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Change language' }));
+    expect(await screen.findByText('Working on it: Transcribing')).toBeInTheDocument();
+    const [, init] = callsTo(spy, 'PATCH', '/meetings/m1')[0];
+    expect(JSON.parse(String(init?.body))).toEqual({ language: 'vi' });
+    expect((init?.headers as Record<string, string>)['X-CSRF-Token']).toBe('csrf-123');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('does nothing when the dialog is cancelled', async () => {
+    const spy = mockFetch(readyRoutes);
+    renderAt();
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Meeting language' }), {
+      target: { value: 'vi' },
+    });
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(callsTo(spy, 'PATCH', '/meetings/m1')).toHaveLength(0);
+    expect(screen.getByRole('combobox', { name: 'Meeting language' })).toHaveValue('en');
+  });
+
+  it('shows the language as text when the user cannot change it', async () => {
+    mockFetch({
+      ...readyRoutes,
+      'GET /meetings/m1': { body: { ...meeting, language: 'vi', can_change_language: false } },
+    });
+    renderAt();
+    expect(await screen.findByText('Vietnamese')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Meeting language' })).not.toBeInTheDocument();
+  });
+
+  it('shows the API error when the change is refused', async () => {
+    mockFetch({
+      ...readyRoutes,
+      'PATCH /meetings/m1': {
+        status: 409,
+        body: { error: { code: 'recording_expired', message: 'The recording was deleted.' } },
+      },
+    });
+    renderAt();
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Meeting language' }), {
+      target: { value: 'vi' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Change language' }));
+    expect(await screen.findByText('The recording was deleted.')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Meeting language' })).toHaveValue('en');
+  });
+});
+
+describe('MeetingPage recording retention', () => {
+  it('replaces the player with a note when the recording was deleted', async () => {
+    mockFetch({
+      ...readyRoutes,
+      'GET /meetings/m1': {
+        body: { ...meeting, audio_expired: true, audio_retention_days: 30 },
+      },
+    });
+    renderAt();
+    expect(await screen.findByText('Recording deleted after 30 days')).toBeInTheDocument();
+    expect(document.querySelector('audio')).toBeNull();
+    expect(screen.queryByRole('slider', { name: 'Seek' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Meeting language' })).not.toBeInTheDocument();
+    expect(screen.getByText('We agreed to ship on Friday.')).toBeInTheDocument();
+  });
+
+  it('says 1 day in the singular', async () => {
+    mockFetch({
+      ...readyRoutes,
+      'GET /meetings/m1': { body: { ...meeting, audio_expired: true, audio_retention_days: 1 } },
+    });
+    renderAt();
+    expect(await screen.findByText('Recording deleted after 1 day')).toBeInTheDocument();
+  });
+});
+
+describe('MeetingPage failure reason', () => {
+  it('shows the reason and the stage that stopped, with the retry button', async () => {
+    mockFetch({
+      'GET /meetings/m1': {
+        body: {
+          ...meeting,
+          status: 'incomplete',
+          stage: 'transcribing',
+          error: 'Transcription failed.',
+        },
+      },
+    });
+    renderAt();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Transcription failed.');
+    expect(screen.getByText('Stopped while: transcribing')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Process what was saved' })).toBeEnabled();
   });
 });
 

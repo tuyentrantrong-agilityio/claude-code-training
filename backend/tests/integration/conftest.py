@@ -20,7 +20,7 @@ from app.db.session import get_engine, get_sessionmaker, reset_engine_cache
 from app.main import app
 from app.providers.google import GoogleAuthError, GoogleIdentity, get_google_client
 
-TEST_DB = "recapz_test"
+TEST_DB = os.environ.get("RECAPZ_TEST_DB", "recapz_test")
 
 
 def _base_url() -> str:

@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from app.db.models.org import Meeting, MeetingParticipant, TranscriptSegment
 from app.jobs.handlers.common import fail_meeting_on_error
+from app.jobs.reasons import INDEX_ERROR
 from app.jobs.registry import JobContext, NonRetryableJobError, handler
 from app.providers.metering import MeteredEmbedding
 from app.providers.registry import get_embedding
@@ -17,8 +18,6 @@ from app.services.indexing import IndexLine, build_chunks, replace_chunks
 from app.services.recap import UNKNOWN_SPEAKER
 
 logger = logging.getLogger(__name__)
-
-INDEX_ERROR = "Could not index the meeting for search."
 
 
 @handler("index")

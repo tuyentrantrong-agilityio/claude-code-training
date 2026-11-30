@@ -2,16 +2,22 @@
 
 import base64
 import json
+import logging
 import uuid
 from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel
-from sqlalchemy import ColumnElement, func, select, tuple_
+from sqlalchemy import ColumnElement, delete, func, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import CurrentSession
 from app.core.errors import AppError
-from app.db.models.org import Job, Meeting, MeetingParticipant
+from app.db.models.org import Job, Meeting, MeetingParticipant, Recording, UsageEvent
+from app.jobs import queue
+from app.storage import get_storage
+
+logger = logging.getLogger(__name__)
 
 STATUSES = ("processing", "ready", "incomplete")
 PREVIEW_LENGTH = 160
@@ -22,6 +28,10 @@ STAGE_JOB = {
     "summarizing": "recap",
     "filing": "index",
 }
+
+
+# Stages that read the stored audio; they cannot run again once retention removed it.
+AUDIO_STAGES = ("uploading", "transcribing")
 
 
 class ParticipantOut(BaseModel):
@@ -48,6 +58,9 @@ class MeetingOut(BaseModel):
 class MeetingDetailOut(MeetingOut):
     summary: str | None
     summary_edited_at: datetime | None
+    audio_expired: bool = False
+    audio_retention_days: int | None = None  # the limit that removed the recording
+    can_change_language: bool = False
 
 
 def meeting_not_found() -> AppError:
@@ -106,12 +119,68 @@ def to_summary(meeting: Meeting, participants: list[ParticipantOut]) -> MeetingO
     return MeetingOut(**_fields(meeting, participants))
 
 
-def to_detail(meeting: Meeting, participants: list[ParticipantOut]) -> MeetingDetailOut:
+def to_detail(
+    meeting: Meeting,
+    participants: list[ParticipantOut],
+    recording: Recording | None = None,
+    can_change_language: bool = False,
+) -> MeetingDetailOut:
+    expired = recording is not None and recording.audio_expired_at is not None
     return MeetingDetailOut(
         **_fields(meeting, participants),
         summary=meeting.summary,
         summary_edited_at=meeting.summary_edited_at,
+        audio_expired=expired,
+        audio_retention_days=recording.audio_retention_days if recording and expired else None,
+        can_change_language=can_change_language,
     )
+
+
+def can_change_language(meeting: Meeting, current: CurrentSession) -> bool:
+    """The meeting owner (uploader) and organization owners may change the language."""
+    return current.role == "owner" or meeting.owner_id == current.user.id
+
+
+async def get_recording(session: AsyncSession, meeting_id: uuid.UUID) -> Recording | None:
+    return await session.scalar(select(Recording).where(Recording.meeting_id == meeting_id))
+
+
+async def detail_for(
+    session: AsyncSession, meeting: Meeting, current: CurrentSession
+) -> MeetingDetailOut:
+    people = await participants_for(session, [meeting.id])
+    return to_detail(
+        meeting,
+        people[meeting.id],
+        await get_recording(session, meeting.id),
+        can_change_language(meeting, current),
+    )
+
+
+async def delete_meeting_rows(session: AsyncSession, meeting_id: uuid.UUID) -> list[str]:
+    """Delete the meeting and everything that depends on it; return the stored file keys.
+
+    Cascades remove segments, participants, recap items, follow-ups, search chunks,
+    citations, jobs and the recording row. Conversations keep their messages (the scope
+    becomes empty). Usage events are kept for cost reports, without the meeting id.
+    """
+    recording = await get_recording(session, meeting_id)
+    keys = [k for k in (recording.original_path, recording.audio_path) if k] if recording else []
+    await session.execute(
+        update(UsageEvent).where(UsageEvent.meeting_id == meeting_id).values(meeting_id=None)
+    )
+    await session.execute(delete(Meeting).where(Meeting.id == meeting_id))
+    return keys
+
+
+async def delete_files(keys: list[str]) -> None:
+    """Remove stored files after the rows are gone; a failure is logged, not raised."""
+    storage = get_storage()
+    for key in keys:
+        try:
+            await storage.delete(key)
+        except OSError:
+            logger.warning("could not delete stored file %s", key)
 
 
 def sort_key() -> ColumnElement[datetime]:
@@ -174,3 +243,32 @@ async def has_active_job(session: AsyncSession, meeting_id: uuid.UUID) -> bool:
         .limit(1)
     )
     return found is not None
+
+
+def recording_expired() -> AppError:
+    return AppError(
+        "recording_expired",
+        "The recording was deleted, so this step cannot run again.",
+        status_code=409,
+    )
+
+
+async def change_language(
+    session: AsyncSession, meeting: Meeting, language: str, current: CurrentSession
+) -> None:
+    """Switch the meeting language and run transcribe, recap and index again."""
+    if not can_change_language(meeting, current):
+        raise AppError(
+            "owner_only", "Only the meeting owner can change the language.", status_code=403
+        )
+    if meeting.status == "processing" or await has_active_job(session, meeting.id):
+        raise AppError("stage_already_running", "This meeting is still processing.", 409)
+    recording = await get_recording(session, meeting.id)
+    if recording is not None and recording.audio_expired_at is not None:
+        raise recording_expired()
+    if recording is None or not recording.audio_path:
+        raise AppError("audio_not_ready", "The audio is not ready yet.", status_code=409)
+    meeting.language = language
+    meeting.status, meeting.stage, meeting.error = "processing", "transcribing", None
+    await session.flush()
+    await queue.enqueue(session, "transcribe", meeting.id)

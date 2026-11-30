@@ -51,7 +51,7 @@ async def patch_participant(
     async with tenant_session(current.schema_name) as session:
         await svc.get_meeting(session, meeting_id)
         return await reports.rename_participant(
-            session, meeting_id, participant_id, body.display_name
+            session, meeting_id, participant_id, body, current.schema_name
         )
 
 

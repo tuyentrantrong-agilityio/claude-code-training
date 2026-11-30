@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Avatar } from '../../components/Avatar';
 import { useToast } from '../../components/toast-context';
-import { errorText } from '../../lib/useLoad';
-import { renameParticipant, type Person } from './report-api';
+import { errorText, useLoad } from '../../lib/useLoad';
+import { getMembers, renameParticipant, type Person } from './report-api';
 import { card, emptyNote } from './report-styles';
 
 interface PeopleTabProps {
@@ -17,12 +17,14 @@ function PersonRow({
   onEdit,
   onSave,
   onCancel,
+  listId,
 }: {
   person: Person;
   editing: boolean;
   onEdit: () => void;
   onSave: (name: string) => void;
   onCancel: () => void;
+  listId: string;
 }) {
   const [draft, setDraft] = useState(person.display_name);
   const pct = Math.round(person.share * 100);
@@ -34,6 +36,7 @@ function PersonRow({
           <input
             autoFocus
             aria-label="Participant name"
+            list={listId}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
@@ -56,6 +59,9 @@ function PersonRow({
             {person.display_name}
           </button>
         )}
+        {person.member_name && (
+          <small className="block truncate text-muted">Linked to {person.member_name}</small>
+        )}
       </div>
       <div
         role="progressbar"
@@ -75,6 +81,9 @@ function PersonRow({
 export function PeopleTab({ meetingId, people, onRenamed }: PeopleTabProps) {
   const toast = useToast();
   const [editingId, setEditingId] = useState<string | null>(null);
+  const listId = useId();
+  // Member names are only suggestions; the page works without them.
+  const members = useLoad(getMembers).data ?? [];
 
   const save = async (person: Person, name: string) => {
     setEditingId(null);
@@ -92,6 +101,11 @@ export function PeopleTab({ meetingId, people, onRenamed }: PeopleTabProps) {
       <h2 id="who-spoke" className="mb-3 text-[1.02rem]">
         Who spoke
       </h2>
+      <datalist id={listId}>
+        {members.map((m) => (
+          <option key={m.user_id} value={m.name} />
+        ))}
+      </datalist>
       {people.length === 0 ? (
         <p className={emptyNote}>None found.</p>
       ) : (
@@ -104,6 +118,7 @@ export function PeopleTab({ meetingId, people, onRenamed }: PeopleTabProps) {
               onEdit={() => setEditingId(p.participant_id)}
               onSave={(name) => void save(p, name)}
               onCancel={() => setEditingId(null)}
+              listId={listId}
             />
           ))}
         </ul>
