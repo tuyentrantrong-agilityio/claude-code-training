@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from app.providers.base import ProviderError
-from app.providers.demo_script import ACTION_RE, SCRIPT, SCRIPT_SPEAKERS
+from app.providers.demo_script import ACTION_RE, SCRIPT_HINT_SUFFIX, get_script
 from app.providers.types import (
     ASK_MARKER,
     RECAP_MARKER,
@@ -61,14 +61,26 @@ def _audio_duration_ms(path: Path) -> int:
     return ms if ms > 0 else DEFAULT_DURATION_MS
 
 
-def _demo_segments(stem: str, language: str, duration_ms: int) -> list[TranscriptSegment]:
-    lines = SCRIPT["vi" if language == "vi" else "en"]
+def _script_variant(audio_path: Path) -> str | None:
+    """Name of the demo script chosen for this audio (a hint file next to it), if any."""
+    hint = audio_path.with_name(audio_path.name + SCRIPT_HINT_SUFFIX)
+    try:
+        return hint.read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
+def _demo_segments(
+    stem: str, language: str, duration_ms: int, variant: str | None = None
+) -> list[TranscriptSegment]:
+    script = get_script(variant)
+    lines = script.lines["vi" if language == "vi" else "en"]
     slot = max(duration_ms // len(lines), 2)
     return [
         TranscriptSegment(
             i * slot,
             i * slot + max(slot * 9 // 10, 1),
-            f"Speaker {SCRIPT_SPEAKERS[i]}",
+            f"Speaker {script.speakers[i]}",
             line.format(stem=stem),
         )
         for i, line in enumerate(lines)
@@ -98,7 +110,9 @@ class FakeBatchStt(_Failing):
         return Transcript(
             language=language,
             duration_ms=duration_ms,
-            segments=_demo_segments(audio_path.stem, language, duration_ms),
+            segments=_demo_segments(
+                audio_path.stem, language, duration_ms, _script_variant(audio_path)
+            ),
         )
 
 

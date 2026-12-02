@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     google_client_secret: str = ""
     google_redirect_uri: str = "http://localhost:8000/api/v1/auth/google/callback"
     frontend_url: str = "http://localhost:5173"
+    dev_login_enabled: bool = False  # local demos only; refused unless APP_ENV is development
     session_ttl_days: int = 14
     invite_ttl_days: int = 7
     storage_dir: str = "./data/recordings"
@@ -70,6 +71,12 @@ class Settings(BaseSettings):
             if self.app_env != "development":
                 raise ValueError("SECRET_KEY is required when APP_ENV is not development")
             self.secret_key = DEV_SECRET_KEY
+        return self
+
+    @model_validator(mode="after")
+    def _dev_login_only_in_development(self) -> Self:
+        if self.dev_login_enabled and self.app_env != "development":
+            raise ValueError("DEV_LOGIN_ENABLED can only be true when APP_ENV is development")
         return self
 
 
