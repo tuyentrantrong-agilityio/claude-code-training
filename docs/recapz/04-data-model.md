@@ -17,6 +17,7 @@ erDiagram
     users ||--o{ memberships : has
     organizations ||--o{ invites : has
     users ||--o{ sessions : has
+    users ||--o{ api_tokens : has
 
     meetings ||--o| recordings : has
     meetings ||--o{ transcript_segments : has
@@ -79,6 +80,26 @@ erDiagram
 | user_agent | text | shown as device in Admin later |
 | expires_at | timestamptz not null | |
 | revoked_at | timestamptz | |
+
+### api_tokens
+Personal access tokens for the MCP endpoint (`11-mcp.md`). A token acts as its owner in
+one organization and can only read.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid PK | |
+| user_id | uuid FK users | token owner |
+| organization_id | uuid FK organizations | the organization the token was created in; its schema comes from `organizations.schema_name` |
+| name | text not null | label chosen by the user |
+| token_hash | text unique not null | SHA-256 of the token; the plain token is never stored |
+| prefix | text not null | first 10 characters (`rcz_` plus 6), only to tell tokens apart in the list |
+| created_at | timestamptz | |
+| last_used_at | timestamptz | set on each accepted MCP request |
+| expires_at | timestamptz | null: never expires |
+| revoked_at | timestamptz | set by revoking; a revoked token is rejected at once |
+
+Index on `(user_id, organization_id)`. The table has no `updated_at`: rows only change
+through `last_used_at` and `revoked_at`.
 
 ## 3. Schema `org_<id>` (one per organization)
 

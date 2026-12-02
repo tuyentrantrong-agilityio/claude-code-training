@@ -87,6 +87,15 @@ describe('Rail', () => {
     expect(screen.getByRole('menuitem', { name: 'Sign out' })).toBeInTheDocument();
   });
 
+  it('links to the personal access tokens page from the org menu', () => {
+    renderRail('member');
+    fireEvent.click(screen.getByRole('button', { name: /Northwind Studio/ }));
+    const item = screen.getByRole('menuitem', { name: 'Access tokens' });
+    expect(item).toHaveAttribute('href', '/settings/tokens');
+    fireEvent.click(item);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
   it('shows the user name and email in the footer', () => {
     renderRail('owner');
     expect(screen.getByText('Alex Rivera')).toBeInTheDocument();

@@ -16,6 +16,7 @@ beforeEach(() => {
     'GET /me': { body: ownerMe },
     'GET /admin/members': { body: [] },
     'GET /admin/invites': { body: [] },
+    'GET /me/tokens': { body: { items: [] } },
   });
 });
 
@@ -121,6 +122,7 @@ describe('routing', () => {
     ['/folders', 'Folders'],
     ['/calendar', 'Calendar'],
     ['/connections', 'Connections'],
+    ['/settings/tokens', 'Personal access tokens'],
     ['/desktop', 'Desktop app'],
     ['/admin', 'Admin'],
   ])('renders %s', async (path, title) => {

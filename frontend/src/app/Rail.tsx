@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import { Avatar } from '../components/Avatar';
 import { Icon, type IconName } from '../components/Icon';
 import type { Role } from './useMe';
@@ -116,6 +116,15 @@ function OrgSwitcher({
               Preview as {other}
             </button>
           )}
+          <Link
+            to="/settings/tokens"
+            role="menuitem"
+            className={`${itemClass} text-ink no-underline`}
+            onClick={() => setOpen(false)}
+          >
+            <Icon name="plug" />
+            Access tokens
+          </Link>
           <button
             type="button"
             role="menuitem"

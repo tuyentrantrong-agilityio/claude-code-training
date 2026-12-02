@@ -159,12 +159,11 @@ not here.
   Done when: a finished report can be pushed to the connected destinations.
 - **T24a. Slack integration.** [Phase 2]
   Done when: a finished report can be posted to a connected Slack channel.
-- **T24b. Recapz MCP server.**
-  Read-only tools over meetings, follow-ups, documents and Ask, used from Claude Code
-  or Claude Desktop with a personal access token. Built by another developer in
-  parallel; this repo documents it and wires it into the Claude Code setup.
-  Done when: Claude Code can list meetings, read a recap and ask a question through
-  the server using a personal access token.
+- **T24b. MCP server for Claude Code and Claude Desktop.**
+  Read-only tools over the user's meetings, transcripts, follow-ups and documents, with
+  personal access tokens (create, list, revoke) and the same permissions as the app.
+  Done when: Claude Code can search meetings and ask a question with citations through
+  `/mcp`, and a revoked token stops working. Output: `docs/recapz/11-mcp.md`.
 - **T25. Your week.**
   Done when: the page is generated from real meetings of the last two weeks.
 
