@@ -1,14 +1,26 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.routing import Route
 
 from app.api.v1 import api_router
 from app.core.errors import register_error_handlers
 from app.core.settings import get_settings
+from app.mcp_server.gateway import MCP_PATH, McpGateway
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title="Recapz API")
+    gateway = McpGateway()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        async with gateway.start():
+            yield
+
+    app = FastAPI(title="Recapz API", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -18,6 +30,8 @@ def create_app() -> FastAPI:
     )
     register_error_handlers(app)
     app.include_router(api_router, prefix="/api/v1")
+    # Not in the OpenAPI schema: the MCP endpoint speaks JSON-RPC, not REST.
+    app.router.routes.append(Route(MCP_PATH, endpoint=gateway))
     return app
 
 

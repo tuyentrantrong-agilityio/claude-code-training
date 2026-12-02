@@ -12,8 +12,7 @@ changes to them go through a pull request that updates the doc first.
 After the wrap-up feedback: the bot targets Google Meet only; Zoom and Teams (T44) are
 out for now; Slack moves to phase 2; the hardest parts (bot T20 and what depends on it
 T19, T21, T41; live interpreter T28; desktop recorder T29) are deferred but stay listed;
-MCP is applied through the Recapz MCP server (T24b), built by another developer in
-parallel. Clients: web now, browser extension and desktop planned. Keep one or two
+MCP is applied through the Recapz MCP server (T24b, see `11-mcp.md`). Clients: web now, browser extension and desktop planned. Keep one or two
 processes; rules live in CLAUDE.md. Details in `02-requirements.md`.
 
 ## 1. Principles
@@ -95,4 +94,4 @@ These are refined (split or merged) when M1 is done.
 | The notetaker (T20) is fragile | Deferred after wrap-up; when resumed, Google Meet only, start after M2, log and snapshot every step |
 | AI cost during development | Fakes in CI, usage recorded per call from P-01, small sample files |
 | Zoom and Teams need developer accounts we do not have | Out for now (T44 closed as not planned) |
-| Recapz MCP server is built in parallel by another developer | Agree on the API contract first; T24b only consumes existing read endpoints |
+| MCP tools drift from the REST permissions | MCP tools reuse the same service functions and have their own permission tests |

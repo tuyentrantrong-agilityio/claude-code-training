@@ -216,8 +216,15 @@ async def get_recap(session: AsyncSession, meeting: Meeting) -> RecapOut:
 
 
 async def get_transcript(
-    session: AsyncSession, meeting_id: uuid.UUID, q: str | None
+    session: AsyncSession,
+    meeting_id: uuid.UUID,
+    q: str | None,
+    *,
+    start_ms: int | None = None,
+    end_ms: int | None = None,
+    limit: int | None = None,
 ) -> TranscriptOut:
+    """Segments in order. The optional range keeps segments that overlap it; limit caps them."""
     stmt = (
         select(TranscriptSegment, _speaker_name())
         .join(
@@ -236,6 +243,12 @@ async def get_transcript(
                 _speaker_name().icontains(needle, autoescape=True),
             )
         )
+    if start_ms is not None:
+        stmt = stmt.where(TranscriptSegment.end_ms >= start_ms)
+    if end_ms is not None:
+        stmt = stmt.where(TranscriptSegment.start_ms <= end_ms)
+    if limit is not None:
+        stmt = stmt.limit(limit)
     rows = (await session.execute(stmt)).all()
     return TranscriptOut(
         segments=[

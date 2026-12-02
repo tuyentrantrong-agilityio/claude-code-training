@@ -28,7 +28,7 @@ is the reviewed source until then.
 | HTTP | Typical codes |
 |---|---|
 | 400 | `validation_error`, `unsupported_file_type`, `empty_file`, `invalid_file` |
-| 401 | `not_signed_in` |
+| 401 | `not_signed_in`, `invalid_token` (MCP endpoint only) |
 | 403 | `not_invited`, `owner_only`, `not_document_owner`, `csrf_failed` |
 | 404 | `<resource>_not_found` (also for resources of another organization) |
 | 409 | `stage_already_running`, `invite_exists` |
@@ -44,6 +44,24 @@ is the reviewed source until then.
 | GET | `/auth/google/callback` | Create session if the email is a member or has a valid invite; otherwise redirect to sign-in with `not_invited` |
 | POST | `/auth/sign-out` | End the session |
 | GET | `/me` | `{user, organization, role, csrf_token}` |
+
+### Personal access tokens
+
+For the MCP endpoint (`11-mcp.md`). A token cannot call these routes or any other REST
+route; they use the session cookie and the CSRF header like the rest of the API.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/me/tokens` | `{items: [{id, name, prefix, status, created_at, last_used_at, expires_at}]}` for the signed-in user, newest first. Revoked tokens are left out; `status` is `active` or `expired`. No token value |
+| POST | `/me/tokens` | `{"name": "...", "expires_in_days": 30 \| 90 \| null}` (name 1 to 80 characters after trimming). Returns 201 with the item plus `token`, the plain value, shown only in this response |
+| DELETE | `/me/tokens/{id}` | Revoke one of your own tokens; returns 204. `404 token_not_found` for an unknown, foreign or already revoked token |
+
+### MCP endpoint
+
+`POST /mcp` (outside `/api/v1`): MCP over streamable HTTP (JSON-RPC 2.0, stateless, JSON
+responses). Auth is `Authorization: Bearer <token>`; a missing, unknown, expired or
+revoked token gets `401` with `WWW-Authenticate: Bearer` and the error format above
+(`not_signed_in` or `invalid_token`). Tools and setup: `11-mcp.md`.
 
 ## 3. Meetings
 

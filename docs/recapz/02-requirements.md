@@ -82,7 +82,7 @@ developer builds it in parallel with this practice.
 | Organize | Your week (summary, topics, missed, daily read) | Later |
 | Integrations | Slack | Phase 2 (moved Dec 2026) |
 | Integrations | Webhooks | Later |
-| Integrations | Recapz MCP server (read-only tools over meetings, follow-ups, documents and Ask; personal access token; T24b) | MVP track, built by another developer in parallel |
+| Integrations | Recapz MCP server (read-only tools over meetings, follow-ups, documents and Ask; personal access token; T24b) | Done (T24b, see 11-mcp.md) |
 | Integrations | Notion, Confluence | Stretch |
 | Admin | Provider settings, usage tracking, monthly limits | Later |
 | Stretch | Live interpreter EN/VI | Deferred (stretch) |

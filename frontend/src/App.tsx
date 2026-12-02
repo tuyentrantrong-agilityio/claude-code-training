@@ -18,6 +18,7 @@ import HomePage from './features/home/HomePage';
 import LivePage from './features/live/LivePage';
 import MeetingPage from './features/meetings/MeetingPage';
 import MeetingsPage from './features/meetings/MeetingsPage';
+import TokensPage from './features/tokens/TokensPage';
 import WeekPage from './features/week/WeekPage';
 
 export default function App() {
@@ -41,6 +42,7 @@ export default function App() {
               <Route path="/folders" element={<FoldersPage />} />
               <Route path="/calendar" element={<CalendarPage />} />
               <Route path="/connections" element={<ConnectionsPage />} />
+              <Route path="/settings/tokens" element={<TokensPage />} />
               <Route path="/desktop" element={<DesktopPage />} />
               <Route path="/admin" element={<AdminPage />} />
               <Route path="*" element={<NotFound />} />
