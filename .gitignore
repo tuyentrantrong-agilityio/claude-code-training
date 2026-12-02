@@ -19,3 +19,5 @@ coverage/
 
 # Local recordings from the storage backend
 data/
+
+CLAUDE.local.md

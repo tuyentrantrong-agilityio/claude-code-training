@@ -5,33 +5,30 @@ description: Runs every Recapz quality check (backend ruff, format, mypy, pytest
 
 # Run checks
 
-Run the checks that CI runs, stop at nothing, then summarize.
+Run the checks that CI runs, do not stop at the first failure, then summarize.
 
-Backend, from `backend/`:
+## Steps
 
-```
-uv sync
-uv run ruff check .
-uv run ruff format --check .
-uv run mypy
-uv run pytest
-```
+1. For integration tests, start PostgreSQL from the repository root:
+   `docker compose up -d db`. Without it they are skipped: fine for a quick run, not
+   before a pull request.
+2. Run the script for your shell from the repository root. Run it, do not read it.
+   - Linux, macOS, Git Bash: `bash .claude/skills/run-checks/scripts/run_checks.sh`
+   - Windows PowerShell: `powershell -File .claude/skills/run-checks/scripts/run_checks.ps1`
+   Options: `backend` or `frontend` as the first argument runs only that side.
+3. The script prints a summary table (check, pass / fail, exit code) and full output
+   of each failing check above it. Report that table to the user with the first error
+   line of each failure.
+4. If a format check fails, run `uv run ruff format .` (in `backend/`) or
+   `npm run format` (in `frontend/`) and say so.
+5. If a check fails for an environment reason, read
+   [references/troubleshooting.md](references/troubleshooting.md) (CRLF, missing ffmpeg,
+   PostgreSQL not running, `RECAPZ_TEST_DB`, stale dependencies).
+6. Never change a test only to make it pass.
 
-Integration tests need PostgreSQL: start it with `docker compose up -d db` from the
-repository root first. Without it they are skipped, which is fine for a quick run but
-not before a pull request.
+## Files
 
-Frontend, from `frontend/`:
-
-```
-npm install
-npm run format:check
-npm run lint
-npm run typecheck
-npm run test
-npm run build
-```
-
-Report a table with one row per check: check, result (pass / fail / skipped), the first
-error line when it failed. If a format check fails, run `uv run ruff format .` or
-`npm run format` and say so. Do not change tests to make them pass.
+- [scripts/run_checks.sh](scripts/run_checks.sh) and
+  [scripts/run_checks.ps1](scripts/run_checks.ps1): run them, do not read them.
+- [references/troubleshooting.md](references/troubleshooting.md): read when a check
+  fails and the cause is not obvious.
