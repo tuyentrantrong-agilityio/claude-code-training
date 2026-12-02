@@ -19,8 +19,9 @@ Steps:
      the same branch.
    - Tests: new behaviour has tests; integration tests for database code; no paid AI
      calls in tests.
-   - Conventions: commit messages, ASCII only, no AI credit lines, no secrets, no
-     leftover debug code.
+   - Conventions (see `docs/claude/workflow.md`): commit messages, ASCII only, no AI
+     credit lines, no secrets, no leftover
+     debug code.
 4. Report findings ranked by severity: `blocker`, `should-fix`, `nit`. For each: file,
    line, the problem, a concrete fix. Say "no findings" if there are none. Do not
    praise; keep it short.

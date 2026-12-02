@@ -4,6 +4,35 @@ Input: `01-feature-inventory.md` and the Recapz prototype. Read AI is the refere
 product. Items marked **Decided** were confirmed by the owner of this practice on
 2026-11-19; items marked **Proposal** still need review.
 
+## Scope after wrap-up (Dec 2026)
+
+Feedback from the mentor and supporters narrows the scope. Earlier decisions below are
+kept for history; where this section disagrees with them, this section wins.
+
+- **In (now)**: web app on FastAPI and PostgreSQL; Google sign-in, upload, transcript,
+  recap, report page, Ask, follow-ups, Home; MCP applied in the practice: Recapz MCP
+  server (backlog T24b), see "Recapz MCP server" below.
+- **Phase 2**: Slack integration (moves out of the current practice scope); calendar
+  and share/export follow the existing release order.
+- **Deferred (kept listed, not deleted)**: meeting bot for Google Meet (T20) and what
+  depends on it (calendar auto-join T19, incomplete recordings T21, live transcription
+  and Live Ask T41), live interpreter (T28), desktop recorder (T29). These are the
+  hardest parts and are postponed.
+- **Out for now**: Zoom and Teams notetaker support (T44), because there is no Zoom
+  developer account. The bot targets Google Meet only.
+
+Recapz MCP server: read-only tools over meetings, follow-ups, documents and Ask, used
+from Claude Code or Claude Desktop with a personal access token (backlog T24b). Another
+developer builds it in parallel with this practice.
+
+### Clients
+
+- Web: the client built now (this repository).
+- Browser extension: planned and likely; still to be confirmed.
+- Desktop app: planned.
+- The technology of later clients may differ from FastAPI and PostgreSQL. Keep the
+  API contract (`05-api-contract.md`) client-neutral so any client can use it.
+
 ## 1. Decisions so far
 
 | Topic | Decision | Status |
@@ -11,7 +40,12 @@ product. Items marked **Decided** were confirmed by the owner of this practice o
 | MVP scope | Offline first: sign-in, upload, transcript, recap, report page, Ask, follow-ups, Home. Calendar and bot come after the MVP; interpreter and desktop app are stretch. | Decided |
 | Stack | Python FastAPI backend, React frontend, PostgreSQL | Decided |
 | AI providers | Compared in `03-architecture.md`, chosen after that review | Open |
-| Notetaker platforms | Google Meet first; Zoom and Teams are shown as unsupported in the UI | Decided |
+| Notetaker platforms | ~~Google Meet first; Zoom and Teams are shown as unsupported in the UI~~ Superseded Dec 2026: Google Meet only; Zoom and Teams are not needed for now (no Zoom developer account) and are out of scope | Superseded |
+| MVP scope (Dec 2026) | Unchanged offline MVP; meeting bot and everything that depends on it deferred; live interpreter and desktop recorder deferred | Decided (wrap-up) |
+| Slack | ~~Later~~ Moves to phase 2 | Decided (wrap-up) |
+| MCP | Applied in the practice: Recapz MCP server, read-only, backlog T24b | Decided (wrap-up) |
+| Clients | Web now; browser extension (likely, to confirm) and desktop planned; later stacks may differ | Decided (wrap-up) |
+| Process | One or two processes only; extra rules go into CLAUDE.md, not new processes | Decided (wrap-up) |
 
 ## 2. Users and roles
 
@@ -40,16 +74,20 @@ product. Items marked **Decided** were confirmed by the owner of this practice o
 | Follow-ups | Suggested follow-ups (Acknowledge/Ignore) | Later |
 | Home | Ask bar, Needs you, Recent meetings, first-time empty state | MVP |
 | Home | Up next and agenda draft | Later (needs calendar) |
-| Calendar | Google Calendar connect and sync, per-event notetaker switch, auto-join | Later |
-| Notetaker | Bot joins Google Meet, records, leaves, incomplete handling | Later |
-| Notetaker | Live transcript and Live Ask during a bot meeting | Later |
+| Calendar | Google Calendar connect and sync, per-event notetaker switch, auto-join | Later (auto-join deferred with the bot) |
+| Notetaker | Bot joins Google Meet, records, leaves, incomplete handling | Deferred (hardest part, Google Meet only) |
+| Notetaker | Live transcript and Live Ask during a bot meeting | Deferred (depends on the bot) |
+| Notetaker | Zoom and Teams links | ~~Later~~ Out for now (superseded Dec 2026; no Zoom developer account) |
 | Organize | Folders and smart filing | Later |
 | Organize | Your week (summary, topics, missed, daily read) | Later |
-| Integrations | Slack, webhooks | Later |
-| Integrations | Notion, Confluence, MCP server | Stretch |
+| Integrations | Slack | Phase 2 (moved Dec 2026) |
+| Integrations | Webhooks | Later |
+| Integrations | Recapz MCP server (read-only tools over meetings, follow-ups, documents and Ask; personal access token; T24b) | MVP track, built by another developer in parallel |
+| Integrations | Notion, Confluence | Stretch |
 | Admin | Provider settings, usage tracking, monthly limits | Later |
-| Stretch | Live interpreter EN/VI | Stretch |
-| Stretch | Desktop recorder app | Stretch |
+| Stretch | Live interpreter EN/VI | Deferred (stretch) |
+| Stretch | Desktop recorder app | Deferred (stretch; desktop client planned) |
+| Clients | Browser extension | Planned (likely, to confirm) |
 
 ## 4. MVP user flows
 

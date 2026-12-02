@@ -5,6 +5,14 @@ Recapz prototype). Each task becomes a parent issue; large ones are split into
 sub-issues that each fit one reviewable pull request. Status is tracked in the issues,
 not here.
 
+## Scope after wrap-up (Dec 2026)
+
+- Google Meet only. T44 (Zoom/Teams) is out for now.
+- Slack moves to phase 2 (split out of T24 as T24a).
+- MCP is applied: new T24b, the Recapz MCP server.
+- Deferred but kept listed: T20, T19, T21, T41 (bot and dependents), T28, T29.
+- Clients: web now; browser extension and desktop planned; later stacks may differ.
+
 ## Phase 0: Planning and design
 
 - **T01. Analyze the Recapz prototype and build a feature inventory.**
@@ -118,25 +126,26 @@ not here.
 
 ## Phase 3: Calendar and notetaker
 
-- **T18. Google Calendar integration.**
+- **T18. Google Calendar integration.** (Meet links only after wrap-up; Zoom links are not needed.)
   Separate consent, encrypted refresh token, connect/disconnect, sync, log Google's
   rejection reasons.
-  Done when: upcoming events with Meet or Zoom links are synced and errors are clear.
-- **T19. Calendar page and auto-join controls.**
+  Done when: upcoming events with Meet links are synced and errors are clear.
+- **T19. Calendar page and auto-join controls.** [Deferred: depends on the bot]
   Done when: the switches decide which events are scheduled for the bot.
-- **T20. Meeting bot: join Google Meet and capture audio (high risk).**
+- **T20. Meeting bot: join Google Meet and capture audio (high risk).** [Deferred: hardest part; Google Meet only]
   Browser automation as "Recapz Notetaker", join notice, audio capture, leave
   conditions, page snapshots and logs at each step.
   Done when: the bot joins a real test meeting, records audible audio and the result
   goes through T12 and T13.
-- **T21. Incomplete recordings handling.**
+- **T21. Incomplete recordings handling.** [Deferred: depends on the bot]
   Done when: a partial recording can be processed into a report.
-- **T41. Live transcription and Live Ask during bot meetings.**
+- **T41. Live transcription and Live Ask during bot meetings.** [Deferred: depends on the bot]
   Streaming STT, in-memory transcript over SSE, Live Ask, live meeting view, recording
   history.
   Done when: the transcript is live in a test meeting and Ask answers from it.
-- **T44. Zoom/Teams link support for the notetaker.**
-  Done when: each platform works or is clearly shown as unsupported.
+- **T44. Zoom/Teams link support for the notetaker.** [Out for now, Dec 2026; no
+  Zoom developer account. Superseded: the bot targets Google Meet only.]
+  Original done when: each platform works or is clearly shown as unsupported.
 
 ## Phase 4: Organize and share
 
@@ -144,9 +153,18 @@ not here.
   Done when: new meetings get a filing suggestion that can be accepted or changed.
 - **T23. Share and export.**
   Done when: share links respect permissions and exports open correctly.
-- **T24. Connections: Slack, Notion, webhooks, MCP.**
-  At least Slack and signed webhooks.
+- **T24. Connections: Slack, Notion, webhooks, MCP.** [Reshaped Dec 2026: split into
+  T24a Slack (phase 2), signed webhooks (now), Notion (stretch) and T24b MCP]
+  Original: at least Slack and signed webhooks.
   Done when: a finished report can be pushed to the connected destinations.
+- **T24a. Slack integration.** [Phase 2]
+  Done when: a finished report can be posted to a connected Slack channel.
+- **T24b. Recapz MCP server.**
+  Read-only tools over meetings, follow-ups, documents and Ask, used from Claude Code
+  or Claude Desktop with a personal access token. Built by another developer in
+  parallel; this repo documents it and wires it into the Claude Code setup.
+  Done when: Claude Code can list meetings, read a recap and ask a question through
+  the server using a personal access token.
 - **T25. Your week.**
   Done when: the page is generated from real meetings of the last two weeks.
 
@@ -159,13 +177,19 @@ not here.
 
 ## Phase 6: Stretch
 
-- **T28. Live interpreter (English and Vietnamese).**
+- **T28. Live interpreter (English and Vietnamese).** [Deferred]
   Done when: the delay is measured and shown and nothing is posted into the meeting.
-- **T29. Desktop recorder app.**
+- **T29. Desktop recorder app.** [Deferred; desktop client planned, stack may differ]
   Done when: a call in any app can be recorded and uploaded into the pipeline.
+
+## Clients (after wrap-up)
+
+Web is built now. A browser extension (likely, to confirm) and a desktop app are
+planned; their stack may differ from FastAPI and PostgreSQL, so clients talk to the
+API contract only.
 
 ## Ongoing
 
 - **T30. End-to-end testing, demo and documentation.**
-  Done when: upload to report to Ask, and calendar to bot to report, pass and are
-  documented.
+  Done when: upload to report to Ask passes and is documented; calendar to bot to
+  report is added when the bot is picked up again (deferred).

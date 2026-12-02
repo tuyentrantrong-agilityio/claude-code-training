@@ -7,6 +7,15 @@ Inputs: `02-requirements.md` (scope), `03-architecture.md` (stack), `04-data-mod
 (schema), `05-api-contract.md` (API). These were merged in PR #40 and are the baseline;
 changes to them go through a pull request that updates the doc first.
 
+## Scope update (Dec 2026)
+
+After the wrap-up feedback: the bot targets Google Meet only; Zoom and Teams (T44) are
+out for now; Slack moves to phase 2; the hardest parts (bot T20 and what depends on it
+T19, T21, T41; live interpreter T28; desktop recorder T29) are deferred but stay listed;
+MCP is applied through the Recapz MCP server (T24b), built by another developer in
+parallel. Clients: web now, browser extension and desktop planned. Keep one or two
+processes; rules live in CLAUDE.md. Details in `02-requirements.md`.
+
 ## 1. Principles
 
 - Plan before code: every work item starts with a short plan (Claude Code plan mode) and
@@ -27,9 +36,9 @@ changes to them go through a pull request that updates the doc first.
 | M1 Foundation | T05, T06, T07, T37, T08, T09, T10, T45 (setup part) | Sign in with an invited Google account and see the empty app shell; CI green |
 | M2 Offline MVP | T34, T33, T35, T11, T12, T42, T13, T14, T36, T15, T16, T17 | Upload a recording, get transcript and recap, ask a question with a citation |
 | M3 Hardening | T38, T39, T40, T45 (full suites), T30 (first pass) | Staging deploy, isolation tests, E2E for the MVP flows |
-| M4 Calendar and notetaker | T18, T19, T20, T21, T41, T44 | Bot joins a test Meet, the recording becomes a report, live transcript works |
-| M5 Organize, share, admin | T22, T23, T24, T25, T26, T27, T43 | Features match the prototype screens |
-| M6 Stretch | T28, T29 | Only if time allows |
+| M4 Calendar and notetaker (deferred) | T18; deferred: T19, T20, T21, T41. ~~T44~~ out for now | Calendar sync works; bot items stay listed until picked up again (Google Meet only) |
+| M5 Organize, share, admin | T22, T23, T24 (webhooks, MCP T24b; Slack T24a moved to phase 2), T25, T26, T27, T43 | Features match the prototype screens; MCP tools work from Claude Code |
+| M6 Stretch (deferred) | T28, T29 | Only if time allows; kept listed |
 
 The AI provider decision (open in `03-architecture.md`) must be made before T12. Until
 then the pipeline is built against fake adapters, so M1 and the start of M2 are not
@@ -83,5 +92,7 @@ These are refined (split or merged) when M1 is done.
 | Vietnamese transcription quality is poor | Compare providers on our own samples before T12; keep the adapter swappable |
 | Per-organization schemas complicate migrations | Build and test the migration runner in F-04 before any feature table |
 | Google OAuth and Meet need real accounts | Do F-07 early; keep a dedicated test account |
-| The notetaker (T20) is fragile | Start it only after M2; log and snapshot every step |
+| The notetaker (T20) is fragile | Deferred after wrap-up; when resumed, Google Meet only, start after M2, log and snapshot every step |
 | AI cost during development | Fakes in CI, usage recorded per call from P-01, small sample files |
+| Zoom and Teams need developer accounts we do not have | Out for now (T44 closed as not planned) |
+| Recapz MCP server is built in parallel by another developer | Agree on the API contract first; T24b only consumes existing read endpoints |
