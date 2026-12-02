@@ -1,5 +1,14 @@
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { useMe } from '../../app/useMe';
+import { api } from '../../lib/api';
+import { useLoad } from '../../lib/useLoad';
+import DevSignIn from './DevSignIn';
+
+interface AuthConfig {
+  dev_login_enabled: boolean;
+}
+
+const loadAuthConfig = () => api<AuthConfig>('/auth/config');
 
 function Mark() {
   return (
@@ -15,6 +24,7 @@ export default function SignInPage() {
   const { status } = useMe();
   const [params] = useSearchParams();
   const error = params.get('error');
+  const { data: config } = useLoad(loadAuthConfig); // a failed load hides the developer form
 
   if (status === 'signed-in') return <Navigate to="/home" replace />;
 
@@ -41,6 +51,7 @@ export default function SignInPage() {
           </span>
           Continue with Google
         </a>
+        {config?.dev_login_enabled && <DevSignIn />}
         {error === 'not_invited' && (
           <div
             role="alert"

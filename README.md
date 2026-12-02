@@ -6,6 +6,7 @@ in the style of Read AI, from the Recapz design prototype.
 - Prototype (UI and behaviour reference): https://claude.ai/artifact/5dS2kuzsPwZsnydb4Aj2Ji
 - Feature inventory: `docs/recapz/01-feature-inventory.md`
 - Backlog (approved task list): `docs/recapz/backlog.md`
+- Run the demo locally, no Google sign-in and no AI keys: `docs/recapz/10-demo.md`
 
 ## Status
 

@@ -50,6 +50,30 @@ async def create_session(
     return token
 
 
+async def _admit(
+    db: AsyncSession, user: User | None, email: str, name: str | None, now: datetime
+) -> tuple[User, uuid.UUID] | None:
+    """The user and organization to sign in to: an existing membership or a pending invite.
+
+    Accepting an invite creates the user (when new) and the membership. None means the
+    email is not invited. Shared by Google and developer sign-in.
+    """
+    membership = await first_membership(db, user.id) if user is not None else None
+    if membership is not None:
+        assert user is not None
+        return user, membership.organization_id
+    invite = await db.scalar(pending_invites(email).order_by(Invite.created_at).limit(1))
+    if invite is None:
+        return None
+    if user is None:
+        user = User(email=email, name=name or email.split("@")[0])
+        db.add(user)
+        await db.flush()
+    db.add(Membership(organization_id=invite.organization_id, user_id=user.id, role=invite.role))
+    invite.accepted_at = now
+    return user, invite.organization_id
+
+
 async def sign_in(
     db: AsyncSession, identity: GoogleIdentity, user_agent: str | None, ttl_days: int
 ) -> str | None:
@@ -58,29 +82,32 @@ async def sign_in(
     user = await db.scalar(select(User).where(User.email == identity.email))
     if user is not None and user.google_sub and user.google_sub != identity.sub:
         return None
-    membership = await first_membership(db, user.id) if user is not None else None
-    organization_id: uuid.UUID
-    if membership is not None:
-        organization_id = membership.organization_id
-    else:
-        invite = await db.scalar(
-            pending_invites(identity.email).order_by(Invite.created_at).limit(1)
-        )
-        if invite is None:
-            return None
-        if user is None:
-            user = User(email=identity.email, name=identity.name or identity.email.split("@")[0])
-            db.add(user)
-            await db.flush()
-        db.add(
-            Membership(organization_id=invite.organization_id, user_id=user.id, role=invite.role)
-        )
-        invite.accepted_at = now
-        organization_id = invite.organization_id
-    assert user is not None
+    admitted = await _admit(db, user, identity.email, identity.name, now)
+    if admitted is None:
+        return None
+    user, organization_id = admitted
     user.google_sub = identity.sub
     if identity.name:
         user.name = identity.name
+    user.last_sign_in_at = now
+    await db.flush()
+    return await create_session(db, user.id, organization_id, user_agent, ttl_days)
+
+
+async def dev_sign_in(
+    db: AsyncSession, email: str, user_agent: str | None, ttl_days: int
+) -> str | None:
+    """Local development sign-in by email, with the same invite-only rule as Google.
+
+    Returns a session token, or None when the email is not invited. Caller commits.
+    """
+    email = email.strip().lower()
+    now = datetime.now(UTC)
+    user = await db.scalar(select(User).where(User.email == email))
+    admitted = await _admit(db, user, email, None, now)
+    if admitted is None:
+        return None
+    user, organization_id = admitted
     user.last_sign_in_at = now
     await db.flush()
     return await create_session(db, user.id, organization_id, user_agent, ttl_days)
