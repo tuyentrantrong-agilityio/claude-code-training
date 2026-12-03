@@ -256,6 +256,13 @@ function detail(over: Partial<DocumentDetail> = {}): DocumentDetail {
   return { ...mine, chunk_count: 3, preview: 'Refunds take five days.', ...over };
 }
 
+function sectionPage(numbers: number[], next: string | null = null) {
+  return {
+    items: numbers.map((n) => ({ number: n, text: `Text of part ${n}.` })),
+    next_cursor: next,
+  };
+}
+
 function renderDetail(entry: string) {
   return render(
     <MemoryRouter initialEntries={[entry]}>
@@ -270,12 +277,15 @@ function renderDetail(entry: string) {
 }
 
 describe('DocumentPage', () => {
-  it('shows details, the cited page and the preview', async () => {
-    mockApi({ 'GET /documents/d1': () => json(detail({ locator_kind: 'page' })) });
+  it('shows details, the cited page and the extracted pages', async () => {
+    mockApi({
+      'GET /documents/d1': () => json(detail({ locator_kind: 'page' })),
+      'GET /documents/d1/sections?limit=50': () => json(sectionPage([1, 2, 3])),
+    });
     renderDetail('/documents/d1?page=2');
     expect(await screen.findByRole('heading', { name: 'Handbook' })).toBeInTheDocument();
     expect(screen.getByRole('note')).toHaveTextContent('page 2');
-    expect(screen.getByText('Refunds take five days.')).toBeInTheDocument();
+    expect(await screen.findByText('Text of part 1.')).toBeInTheDocument();
     expect(screen.getByText('3 passages')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute(
       'href',
@@ -283,9 +293,70 @@ describe('DocumentPage', () => {
     );
   });
 
+  it('shows every extracted section readably and marks the cited one', async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    mockApi({
+      'GET /documents/d1': () =>
+        json(detail({ filename: 'checklist.md', locator_kind: 'section' })),
+      'GET /documents/d1/sections?limit=50': () =>
+        json({
+          items: [
+            { number: 1, text: '# Release checklist' },
+            {
+              number: 2,
+              text: '## Login and accounts\n- Fix the **login** bug\n- Run `make test`',
+            },
+          ],
+          next_cursor: null,
+        }),
+    });
+    renderDetail('/documents/d1?page=2');
+    const sections = within(await screen.findByRole('list', { name: 'Sections' }));
+    expect(sections.getByRole('heading', { name: 'Release checklist' })).toBeInTheDocument();
+    expect(sections.getByRole('heading', { name: 'Login and accounts' })).toBeInTheDocument();
+    expect(sections.getByText('login').tagName).toBe('STRONG');
+    expect(sections.getByText('make test').tagName).toBe('CODE');
+    expect(screen.queryByText(/^## /)).not.toBeInTheDocument();
+    const cited = document.getElementById('section-2') as HTMLElement;
+    expect(cited).toHaveAttribute('aria-current', 'location');
+    expect(within(cited).getByText('Cited by Ask')).toBeInTheDocument();
+    expect(document.getElementById('section-1')).not.toHaveAttribute('aria-current');
+    await waitFor(() => expect(scroll).toHaveBeenCalled());
+    expect(scroll.mock.instances[0]).toBe(cited);
+  });
+
+  it('keeps loading sections until the cited one is on screen', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    const api = mockApi({
+      'GET /documents/d1': () => json(detail({ locator_kind: 'page' })),
+      'GET /documents/d1/sections?limit=50': () => json(sectionPage([1, 2], '2')),
+      'GET /documents/d1/sections?limit=50&cursor=2': () => json(sectionPage([3, 4])),
+    });
+    renderDetail('/documents/d1?page=4');
+    expect(await screen.findByText('Page 4')).toBeInTheDocument();
+    expect(document.getElementById('section-4')).toHaveAttribute('aria-current', 'location');
+    expect(api.count('GET /documents/d1/sections?limit=50&cursor=2')).toBe(1);
+  });
+
+  it('pages through the sections with a button when nothing is cited', async () => {
+    mockApi({
+      'GET /documents/d1': () => json(detail()),
+      'GET /documents/d1/sections?limit=50': () => json(sectionPage([1], '1')),
+      'GET /documents/d1/sections?limit=50&cursor=1': () => json(sectionPage([2])),
+    });
+    renderDetail('/documents/d1');
+    expect(await screen.findByText('Text of part 1.')).toBeInTheDocument();
+    expect(screen.queryByText('Text of part 2.')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more sections' }));
+    expect(await screen.findByText('Text of part 2.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load more sections' })).not.toBeInTheDocument();
+  });
+
   it('lets a non-owner read but not change it', async () => {
     mockApi({
       'GET /documents/d2': () => json(detail({ ...shared, visibility: 'org' })),
+      'GET /documents/d2/sections?limit=50': () => json(sectionPage([1])),
     });
     renderDetail('/documents/d2');
     expect(await screen.findByText('Sam Lee')).toBeInTheDocument();
@@ -300,6 +371,7 @@ describe('DocumentPage', () => {
       'GET /documents/d1': () => json(detail()),
       'PATCH /documents/d1': () => json({ ...mine, title: 'Team handbook' }),
       'DELETE /documents/d1': () => new Response(null, { status: 204 }),
+      'GET /documents/d1/sections?limit=50': () => json(sectionPage([1])),
     });
     renderDetail('/documents/d1');
     fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Team handbook' } });

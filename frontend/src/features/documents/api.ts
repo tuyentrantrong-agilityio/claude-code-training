@@ -53,6 +53,23 @@ export function listDocuments(params: ListParams = {}): Promise<DocumentList> {
 
 export const getDocument = (id: string) => api<DocumentDetail>(`/documents/${id}`);
 
+export interface DocumentSection {
+  /** Page of a PDF, block number of the other types; the `page` of a citation. */
+  number: number;
+  text: string;
+}
+
+export interface SectionPage {
+  items: DocumentSection[];
+  next_cursor: string | null;
+}
+
+export const getSections = (id: string, cursor?: string | null, limit = 50) => {
+  const qs = new URLSearchParams({ limit: String(limit) });
+  if (cursor) qs.set('cursor', cursor);
+  return api<SectionPage>(`/documents/${id}/sections?${qs.toString()}`);
+};
+
 export const updateDocument = (id: string, patch: { title?: string; visibility?: Visibility }) =>
   api<DocumentItem>(`/documents/${id}`, { method: 'PATCH', body: patch });
 

@@ -12,6 +12,7 @@ from typing import Any
 
 from app.providers.base import ProviderError
 from app.providers.demo_script import ACTION_RE, SCRIPT_HINT_SUFFIX, get_script
+from app.providers.fake_text import language_of, short_title, strip_markdown_marks, summary_sentence
 from app.providers.types import (
     ASK_MARKER,
     RECAP_MARKER,
@@ -25,7 +26,7 @@ from app.providers.types import (
 
 _AT_MS_RE = re.compile(r"\[at_ms=(\d+)\]")
 _LINE_RE = re.compile(r"^\[at_ms=(\d+)\] ([^:\n]+): (.+)$", re.MULTILINE)
-_EXCERPT_RE = re.compile(r"^\[(c\d+)\] [^\n]*\n([^\n]+)", re.MULTILINE)
+_EXCERPT_RE = re.compile(r"^\[(c\d+)\] [^\n]*\n([^\n]+)(?:\n([^\n]+))?", re.MULTILINE)
 EXCERPT_CHARS = 120
 DEFAULT_DURATION_MS = 60_000
 
@@ -132,33 +133,31 @@ class FakeStreamingStt(_Failing):
             index += 1
 
 
-def _first_words(text: str, count: int = 5) -> str:
-    return " ".join(text.split()[:count]).rstrip(".,?!")
-
-
-def _derived_recap(lines: list[tuple[int, str, str]]) -> dict[str, Any]:
+def _derived_recap(lines: list[tuple[int, str, str]], language: str = "en") -> dict[str, Any]:
     """Recap built from "[at_ms=N] Speaker: text" lines, so demos show real content."""
     speakers = list(dict.fromkeys(name for _, name, _ in lines))
     asked = [(at, text) for at, _, text in lines if text.rstrip().endswith("?")]
     longest = sorted(lines, key=lambda line: len(line[2]), reverse=True)[:2]
     step = max(len(lines) // 3, 1)
+    follow_ups = [
+        {"text": text, "owner": name, "at_ms": at}
+        for at, name, text in lines
+        if ACTION_RE.search(text)
+    ]
+    chapters = [(short_title(lines[i][2]), lines[i][0]) for i in range(0, len(lines), step)][:3]
     return {
-        "summary": (
-            f"{len(speakers)} speakers discussed {_first_words(lines[0][2], 8).lower()} "
-            f"and agreed on next steps."
+        "summary": summary_sentence(
+            language,
+            len(speakers),
+            [title for title, _ in chapters],
+            len(follow_ups),
+            len(asked[:2]),
         ),
-        "follow_ups": [
-            {"text": text, "owner": name, "at_ms": at}
-            for at, name, text in lines
-            if ACTION_RE.search(text)
-        ],
+        "follow_ups": follow_ups,
         "key_points": [
-            {"title": _first_words(text), "text": text, "at_ms": at} for at, _, text in lines[1:4]
+            {"title": short_title(text), "text": text, "at_ms": at} for at, _, text in lines[1:4]
         ],
-        "chapters": [
-            {"title": _first_words(lines[i][2], 4), "at_ms": lines[i][0]}
-            for i in range(0, len(lines), step)
-        ][:3],
+        "chapters": [{"title": title, "at_ms": at} for title, at in chapters],
         "highlights": [{"text": text, "at_ms": at} for at, _, text in sorted(longest)],
         "questions": [{"text": text, "at_ms": at} for at, text in asked[:2]],
     }
@@ -167,7 +166,7 @@ def _derived_recap(lines: list[tuple[int, str, str]]) -> dict[str, Any]:
 def _recap_json(prompt: str) -> str:
     lines = [(int(a), n.strip(), t.strip()) for a, n, t in _LINE_RE.findall(prompt)]
     if lines:
-        return json.dumps(_derived_recap(lines))
+        return json.dumps(_derived_recap(lines, language_of(prompt)))
     stamps = [int(m) for m in _AT_MS_RE.findall(prompt)]
 
     def at(i: int) -> int | None:
@@ -202,11 +201,14 @@ def _ask_answer(prompt: str) -> str:
     if not found:
         return "I do not have enough information to answer."
     parts: list[str] = []
-    for label, first_line in found:
-        said = first_line.split(": ", 1)[-1].strip()
+    for label, first_line, second_line in found:
+        said = strip_markdown_marks(first_line.split(": ", 1)[-1].strip())
+        if first_line.lstrip().startswith("#") and second_line:
+            # A heading alone says little: quote it together with the line that follows.
+            said = f"{said}: {strip_markdown_marks(second_line)}"
         if len(said) > EXCERPT_CHARS:
             said = said[:EXCERPT_CHARS].rstrip() + "..."
-        parts.append(f"{said} [{label}]")
+        parts.append(f"{said.rstrip('.')} [{label}]")
     return "According to the meeting, " + ". Also, ".join(parts) + "."
 
 

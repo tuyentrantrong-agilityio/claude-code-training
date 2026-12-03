@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { ToastProvider } from '../../components/Toast';
 import { uploadMeeting, type MeetingSummary, type StatusCounts } from './api';
-import MeetingsPage from './MeetingsPage';
+import MeetingsPage, { POLL_MS } from './MeetingsPage';
 
 vi.mock('./api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./api')>()),
@@ -352,5 +352,107 @@ describe('MeetingsPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Retry Broken call' }));
     expect(await screen.findByText('The recording was deleted.')).toBeInTheDocument();
     expect(screen.getByText('Lost audio.')).toBeInTheDocument();
+  });
+});
+
+describe('MeetingsPage refresh while processing', () => {
+  afterEach(() => vi.useRealTimers());
+
+  /** A backend whose data can change between polls. */
+  function liveBackend(state: { ready: MeetingSummary[]; processing: MeetingSummary[] }) {
+    const spy = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'http://x');
+      const status = url.searchParams.get('status') ?? 'ready';
+      const items =
+        status === 'ready' ? state.ready : status === 'processing' ? state.processing : [];
+      const counts = {
+        ready: state.ready.length,
+        processing: state.processing.length,
+        incomplete: 0,
+      };
+      return new Response(JSON.stringify({ items, next_cursor: null, meta: { counts } }), {
+        status: 200,
+      });
+    });
+    vi.stubGlobal('fetch', spy);
+    return spy;
+  }
+
+  const listCalls = (spy: ReturnType<typeof liveBackend>) => spy.mock.calls.length;
+
+  it('updates the list and the tab counts on its own after a meeting finishes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const state = { ready: [ready1], processing: [proc1] };
+    liveBackend(state);
+    renderPage('/meetings');
+    expect(await screen.findByText('Weekly sync')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Ready 1' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Processing 1' })).toBeInTheDocument();
+
+    // The worker finishes while the user is looking at the Ready tab.
+    state.ready = [{ ...proc1, status: 'ready', summary_preview: 'Done.' }, ready1];
+    state.processing = [];
+    await vi.advanceTimersByTimeAsync(POLL_MS + 100);
+    expect(await screen.findByText('Design review')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Ready 2' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Processing 0' })).toBeInTheDocument();
+  });
+
+  it('stops polling when nothing is processing', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const spy = liveBackend({ ready: [ready1], processing: [] });
+    renderPage('/meetings');
+    await screen.findByText('Weekly sync');
+    const before = listCalls(spy);
+    await vi.advanceTimersByTimeAsync(POLL_MS * 4);
+    expect(listCalls(spy)).toBe(before);
+  });
+
+  it('keeps polling after a Retry until the meeting is ready, without a reload', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const stopped = meeting({
+      id: 'i1',
+      title: 'Broken call',
+      status: 'incomplete',
+      stage: 'transcribing',
+      error: 'Transcription failed.',
+    });
+    const state = {
+      incomplete: [stopped],
+      processing: [] as MeetingSummary[],
+      ready: [] as MeetingSummary[],
+    };
+    const spy = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://x');
+      if (init?.method === 'POST') {
+        state.incomplete = [];
+        state.processing = [{ ...stopped, status: 'processing', error: null }];
+        return new Response('{}', { status: 200 });
+      }
+      const status = url.searchParams.get('status') ?? 'ready';
+      const items = state[status as 'incomplete' | 'processing' | 'ready'];
+      const counts = {
+        ready: state.ready.length,
+        processing: state.processing.length,
+        incomplete: state.incomplete.length,
+      };
+      return new Response(JSON.stringify({ items, next_cursor: null, meta: { counts } }), {
+        status: 200,
+      });
+    });
+    vi.stubGlobal('fetch', spy);
+    renderPage('/meetings?tab=incomplete');
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry Broken call' }));
+    expect(await screen.findByRole('tab', { name: 'Processing 1' })).toBeInTheDocument();
+    expect(await screen.findByText('Broken call')).toBeInTheDocument();
+
+    state.processing = [];
+    state.ready = [{ ...stopped, status: 'ready', error: null, summary_preview: 'Now ready.' }];
+    await vi.advanceTimersByTimeAsync(POLL_MS + 100);
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Ready 1' })).toBeInTheDocument());
+    expect(screen.getByRole('tab', { name: 'Processing 0' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Incomplete 0' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Ready 1' }));
+    expect(await screen.findByText('Now ready.')).toBeInTheDocument();
   });
 });

@@ -22,6 +22,7 @@ from app.services.meetings import decode_cursor, encode_cursor
 STATUSES = ("processing", "ready", "failed")
 VISIBILITIES = ("private", "org")
 PREVIEW_LENGTH = 600
+MIN_OVERLAP = 8  # shorter shared text is treated as a coincidence
 
 
 class DocumentOut(BaseModel):
@@ -44,6 +45,16 @@ class DocumentOut(BaseModel):
 class DocumentDetailOut(DocumentOut):
     chunk_count: int
     preview: str | None
+
+
+class SectionOut(BaseModel):
+    number: int  # page for a PDF, block number otherwise (the `page` of a citation)
+    text: str
+
+
+class SectionPageOut(BaseModel):
+    items: list[SectionOut]
+    next_cursor: str | None
 
 
 def document_not_found() -> AppError:
@@ -134,6 +145,64 @@ async def get_detail(
         chunk_count=count or 0,
         preview=preview,
     )
+
+
+async def list_sections(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    document_id: uuid.UUID,
+    *,
+    limit: int,
+    cursor: str | None,
+) -> SectionPageOut:
+    """Extracted sections in order, rebuilt from the indexed chunks (overlap removed).
+
+    The cursor is the number of the last section of the previous page.
+    """
+    doc = await get_visible(session, user_id, document_id)
+    after = 0
+    if cursor:
+        try:
+            after = int(cursor)
+        except ValueError:
+            raise AppError("invalid_cursor", "Invalid cursor.", status_code=400) from None
+    rows = (
+        await session.execute(
+            select(SearchChunk.page, SearchChunk.text)
+            .where(
+                SearchChunk.document_id == doc.id,
+                SearchChunk.page.is_not(None),
+                SearchChunk.page > after,
+            )
+            .order_by(SearchChunk.page, SearchChunk.seq)
+        )
+    ).all()
+    grouped: dict[int, list[str]] = {}
+    for page, chunk_text in rows:
+        if page is not None:
+            grouped.setdefault(page, []).append(chunk_text)
+    numbers = list(grouped)
+    page_numbers = numbers[:limit]
+    items = [SectionOut(number=n, text=join_chunks(grouped[n])) for n in page_numbers]
+    more = len(numbers) > limit
+    return SectionPageOut(items=items, next_cursor=str(page_numbers[-1]) if more else None)
+
+
+def join_chunks(chunks: list[str]) -> str:
+    """Join the chunks of one section. Neighbouring chunks share a little text; drop it."""
+    text = chunks[0]
+    for nxt in chunks[1:]:
+        overlap = _overlap(text, nxt)
+        text = text + nxt[overlap:] if overlap else f"{text}\n{nxt}"
+    return text
+
+
+def _overlap(left: str, right: str) -> int:
+    """Length of the longest suffix of left that starts right (at most half of right)."""
+    for size in range(min(len(left), len(right) // 2 + 1), 0, -1):
+        if left.endswith(right[:size]) and size >= MIN_OVERLAP:
+            return size
+    return 0
 
 
 async def list_documents(

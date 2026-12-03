@@ -25,7 +25,7 @@ from app.providers.base import (
 )
 from app.providers.fakes import FakeBatchStt, FakeEmbedding, FakeLlm, FakeStreamingStt, FakeTts
 from app.providers.metering import MeteredLlm
-from app.providers.types import ChatMessage
+from app.providers.types import ASK_MARKER, ChatMessage
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 
@@ -248,3 +248,73 @@ async def test_timeout_becomes_retryable_provider_timeout() -> None:
     assert llm.calls == 2
     assert sleeps == [0.5]
     assert session.added == []
+
+
+def _script_prompt(variant: str, language: str) -> str:
+    from app.providers.demo_script import get_script
+    from app.services.recap import PromptLine, build_messages
+
+    script = get_script(variant)
+    lines = [
+        PromptLine(i * 5000, f"Speaker {n}", text.format(stem="demo"))
+        for i, (n, text) in enumerate(zip(script.speakers, script.lines[language], strict=True))
+    ]
+    return build_messages(lines, language)[1].content
+
+
+async def _fake_recap(variant: str, language: str) -> dict[str, object]:
+    user = ChatMessage("user", _script_prompt(variant, language))
+    res = await FakeLlm().complete([user], max_tokens=100, json_mode=True)
+    return json.loads(res.text)  # type: ignore[no-any-return]
+
+
+@pytest.mark.parametrize("language", ["en", "vi"])
+@pytest.mark.parametrize("variant", ["default", "weekly", "planning", "sprint", "design"])
+async def test_fake_recap_titles_are_complete_phrases_and_summary_is_a_sentence(
+    variant: str, language: str
+) -> None:
+    from app.providers.demo_script import get_script
+
+    recap = await _fake_recap(variant, language)
+    spoken = [t.format(stem="demo") for t in get_script(variant).lines[language]]
+    titles = [k["title"] for k in recap["key_points"]] + [c["title"] for c in recap["chapters"]]  # type: ignore[index,union-attr]
+    assert titles
+    dangling = {"the", "a", "an", "of", "to", "and", "with", "for", "is", "are", "va", "cua"}
+    for title in titles:
+        assert title == title.strip() and title[0].isupper()
+        assert title[-1] not in ".,;:?!" and 2 <= len(title.split()) <= 16
+        assert title.split()[-1].lower() not in dangling
+        assert any(title in line for line in spoken)  # a whole phrase of the spoken line
+    summary = str(recap["summary"])
+    assert summary.endswith(".") and "3" in summary and "discussed thanks" not in summary
+    assert summary == (await _fake_recap(variant, language))["summary"]  # deterministic
+
+
+async def test_fake_recap_demo_examples() -> None:
+    en = await _fake_recap("planning", "en")
+    assert [k["title"] for k in en["key_points"]][:2] == [  # type: ignore[index,union-attr]
+        "The big items are the new onboarding flow",
+        "Is the export feature realistic",
+    ]
+    assert en["summary"] == (
+        '3 speakers talked through 3 topics, starting with "Today we plan the next release". '
+        "They noted 3 follow-ups and 2 open questions."
+    )
+    vi = await _fake_recap("planning", "vi")
+    assert str(vi["summary"]).startswith(
+        "3 ng\u01b0\u1eddi n\u00f3i \u0111\u00e3 trao \u0111\u1ed5i 3 ch\u1ee7 \u0111\u1ec1"
+    )
+
+
+async def test_fake_ask_answer_has_no_markdown_heading_marks() -> None:
+    prompt = (
+        f"{ASK_MARKER}\n[c1] Release checklist, section 2\n## Login and accounts\n"
+        "- The login bug must be fixed.\n\n"
+        "[c2] Release, 00:10\nSpeaker 2: I'll write the migration plan.\n"
+    )
+    text = "".join([p async for p in FakeLlm().stream([ChatMessage("user", prompt)], max_tokens=9)])
+    assert "#" not in text
+    assert text.strip() == (
+        "According to the meeting, Login and accounts: The login bug must be fixed [c1]. "
+        "Also, I'll write the migration plan [c2]."
+    )

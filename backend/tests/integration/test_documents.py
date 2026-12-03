@@ -399,7 +399,7 @@ async def test_private_documents_are_hidden_org_documents_readable(
     private = (await upload_doc(client, a_headers, title="Mine")).json()["id"]
     shared = (await upload_doc(client, a_headers, HANDBOOK, "s.txt", visibility="org")).json()["id"]
     use_session(client, b_cookie)
-    for path in (f"{DOCS}/{private}", f"{DOCS}/{private}/download"):
+    for path in (f"{DOCS}/{private}", f"{DOCS}/{private}/download", f"{DOCS}/{private}/sections"):
         response = await client.get(path)
         assert (response.status_code, response.json()["error"]["code"]) == (
             404,
@@ -463,6 +463,7 @@ async def test_other_organizations_never_see_documents(
     assert (await client.get(DOCS)).json()["items"] == []
     assert (await client.get(f"{DOCS}/{document_id}")).status_code == 404
     assert (await client.get(f"{DOCS}/{document_id}/download")).status_code == 404
+    assert (await client.get(f"{DOCS}/{document_id}/sections")).status_code == 404
 
 
 async def test_delete_removes_chunks_file_citations_and_jobs(
@@ -687,3 +688,45 @@ async def test_migration_downgrades_and_upgrades_again() -> None:
     await asyncio.to_thread(upgrade_org, org.schema_name)
     async with tenant_session(org.schema_name) as session:
         assert await session.scalar(select(func.count()).select_from(Document)) == 0
+
+
+# ---- sections ----
+
+SECTIONED = b"# Checklist\n\n## Before\n- Freeze the scope.\n\n## After\n- Watch the dashboard.\n"
+
+
+async def test_sections_return_every_extracted_section_in_order(
+    client: AsyncClient, google: FakeGoogle, docs_dir: Path
+) -> None:
+    _, _, headers = await signed_in(client, google)
+    document_id = (await upload_doc(client, headers, SECTIONED, "list.md")).json()["id"]
+    await run_jobs()
+    body = (await client.get(f"{DOCS}/{document_id}/sections")).json()
+    assert body["next_cursor"] is None
+    assert [(i["number"], i["text"].splitlines()[0]) for i in body["items"]] == [
+        (1, "# Checklist"),
+        (2, "## Before"),
+        (3, "## After"),
+    ]
+    assert "Freeze the scope." in body["items"][1]["text"]
+
+
+async def test_sections_are_paged_and_long_sections_are_joined_without_overlap(
+    client: AsyncClient, google: FakeGoogle, docs_dir: Path
+) -> None:
+    _, _, headers = await signed_in(client, google)
+    words = " ".join(f"word{i}" for i in range(1500))  # several chunks in one section
+    data = f"# One\n{words}\n\n## Two\nsecond\n\n## Three\nthird\n".encode()
+    document_id = (await upload_doc(client, headers, data, "big.md")).json()["id"]
+    await run_jobs()
+    first = (await client.get(f"{DOCS}/{document_id}/sections", params={"limit": 1})).json()
+    assert [i["number"] for i in first["items"]] == [1] and first["next_cursor"] == "1"
+    assert first["items"][0]["text"] == f"# One\n{words}"  # chunks rebuilt, overlap dropped
+    rest = (
+        await client.get(
+            f"{DOCS}/{document_id}/sections", params={"limit": 5, "cursor": first["next_cursor"]}
+        )
+    ).json()
+    assert [i["number"] for i in rest["items"]] == [2, 3] and rest["next_cursor"] is None
+    bad = await client.get(f"{DOCS}/{document_id}/sections", params={"cursor": "x"})
+    assert bad.status_code == 400

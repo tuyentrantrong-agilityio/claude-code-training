@@ -12,6 +12,8 @@ import { ReportView } from './ReportView';
 import { dangerButton, primaryButton, subtleButton } from './report-styles';
 import { stageLabel, STAGE_ORDER } from './stages';
 
+const POLL_MS = 3000;
+
 function Skeleton() {
   return (
     <div role="status" aria-label="Loading meeting" className="flex animate-pulse flex-col gap-4">
@@ -93,12 +95,18 @@ export default function MeetingPage() {
   // While processing, follow live events and reload the report when it is done.
   useEffect(() => {
     if (status !== 'processing') return;
-    return subscribeMeetingEvents(id, {
+    const unsubscribe = subscribeMeetingEvents(id, {
       onStage: (stage) => update((m) => ({ ...m, stage })),
       onStatus: (next) => {
         if (next !== 'processing') reload();
       },
     });
+    // The event stream can end or be missed; poll as well so the page never stays stale.
+    const timer = setInterval(reload, POLL_MS);
+    return () => {
+      unsubscribe();
+      clearInterval(timer);
+    };
   }, [id, status, update, reload]);
 
   if (error instanceof ApiError && error.status === 404) {

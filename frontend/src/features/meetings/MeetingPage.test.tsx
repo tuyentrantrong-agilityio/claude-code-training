@@ -645,6 +645,33 @@ describe('MeetingPage other states', () => {
     expect(screen.queryByText(/Working on it/)).not.toBeInTheDocument();
   });
 
+  it('polls while processing, so a missed event does not leave the page stale', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let calls = 0;
+      mockFetch({
+        ...readyRoutes,
+        'GET /meetings/m1': () => {
+          calls += 1;
+          return {
+            body: calls < 3 ? { ...meeting, status: 'processing', stage: 'transcribing' } : meeting,
+          };
+        },
+      });
+      renderAt();
+      expect(await screen.findByText('Working on it: Transcribing')).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(3100);
+      expect(screen.getByText('Working on it: Transcribing')).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(3100);
+      expect(await screen.findByText('We agreed to ship on Friday.')).toBeInTheDocument();
+      const settled = calls;
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(calls).toBe(settled); // no polling once the report is ready
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('retries an incomplete meeting and then shows processing', async () => {
     const spy = mockFetch({
       'GET /meetings/m1': {
