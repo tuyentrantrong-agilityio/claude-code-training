@@ -130,6 +130,19 @@ async def get_document(document_id: uuid.UUID, current: Current) -> svc.Document
         return await svc.get_detail(session, current.user.id, document_id)
 
 
+@router.get("/{document_id}/sections")
+async def get_document_sections(
+    document_id: uuid.UUID,
+    current: Current,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    cursor: str | None = None,
+) -> svc.SectionPageOut:
+    async with tenant_session(current.schema_name) as session:
+        return await svc.list_sections(
+            session, current.user.id, document_id, limit=limit, cursor=cursor
+        )
+
+
 class DocumentPatch(BaseModel):
     title: str | None = None
     visibility: Visibility | None = None

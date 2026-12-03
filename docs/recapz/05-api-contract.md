@@ -373,6 +373,7 @@ rename, change visibility or delete: anyone else who can see it gets `403 not_do
 | GET | `/documents?scope=&status=&q=&limit=&cursor=` | Documents the user may see, newest first. `scope`: `all` (default), `mine`, `shared` (owned by others); `status`: `processing`, `ready`, `failed`; `q`: title contains |
 | POST | `/documents` | Multipart: `file`, optional `title`, optional `visibility` (`private` default or `org`). Returns 201 with the document (status `processing`) |
 | GET | `/documents/{id}` | Detail: the document plus `chunk_count` and `preview` (start of the text) |
+| GET | `/documents/{id}/sections?limit=&cursor=` | The extracted sections in order, for reading and for opening a citation. `limit` 1 to 100 (default 50). Returns `{"items": [{"number": 1, "text": "..."}], "next_cursor": "2" or null}`. `number` is the page of a PDF or the block number of the other types, the same value as `page` in a citation. The text is rebuilt from the indexed chunks (the overlap between chunks is removed). The cursor is the number of the last section returned; a cursor that is not a number is `400 invalid_cursor`. Empty while the document is `processing` or `failed` |
 | PATCH | `/documents/{id}` | `{"title"?: "...", "visibility"?: "private" or "org"}`, owner only; at least one field |
 | DELETE | `/documents/{id}` | Owner only. Removes the file, the chunks and the citations; returns 204 |
 | GET | `/documents/{id}/download` | The original file as an attachment (`nosniff`) |

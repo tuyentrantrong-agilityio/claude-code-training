@@ -19,6 +19,8 @@ import { UploadModal } from './UploadModal';
 
 const PAGE_SIZE = 20;
 const SEARCH_DEBOUNCE_MS = 300;
+/** How often the list is refreshed while a meeting is processing. */
+export const POLL_MS = 3000;
 
 const TABS: { status: MeetingStatus; label: string }[] = [
   { status: 'ready', label: 'Ready' },
@@ -202,6 +204,34 @@ export default function MeetingsPage() {
     [refreshCounts, toast],
   );
 
+  // Refresh the shown list and the tab counts while anything is processing (in any tab), so a
+  // meeting that finished moves on without a reload. Stops when nothing is processing.
+  const anyProcessing =
+    (counts?.processing ?? 0) > 0 ||
+    (current?.items.some((m) => m.status === 'processing') ?? false);
+  useEffect(() => {
+    if (!anyProcessing) return;
+    let cancelled = false;
+    const timer = setInterval(() => {
+      listMeetings({ status: tab, q, limit: PAGE_SIZE })
+        .then((res) => {
+          if (cancelled) return;
+          setCounts(res.meta.counts);
+          // Keep what "Load more" added: only a list that is still the first page is replaced.
+          setData((d) =>
+            d && d.key === key && d.items.length <= PAGE_SIZE
+              ? { ...d, items: res.items, next: res.next_cursor }
+              : d,
+          );
+        })
+        .catch(() => undefined);
+    }, POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [anyProcessing, tab, q, key]);
+
   // Subscribe to events for the meetings shown in the Processing tab.
   const processingIds =
     tab === 'processing' && current ? current.items.map((m) => m.id).join(',') : '';
@@ -293,7 +323,10 @@ export default function MeetingsPage() {
     try {
       await retryMeeting(id);
       toast('Retry started. It shows as Processing.');
-      setVersion((v) => v + 1);
+      setCounts((c) =>
+        c ? { ...c, incomplete: Math.max(c.incomplete - 1, 0), processing: c.processing + 1 } : c,
+      );
+      updateParams((p) => p.set('tab', 'processing'));
     } catch (error) {
       toast(errorText(error));
     } finally {

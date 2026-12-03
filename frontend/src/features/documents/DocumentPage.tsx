@@ -5,7 +5,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { Switch } from '../../components/Switch';
 import { useToast } from '../../components/toast-context';
 import { errorText, useLoad } from '../../lib/useLoad';
-import { card, cardTitle, emptyNote, primaryButton, subtleButton } from '../meetings/report-styles';
+import { card, cardTitle, primaryButton, subtleButton } from '../meetings/report-styles';
 import { fmtSize } from '../meetings/upload-validation';
 import {
   deleteDocument,
@@ -16,6 +16,7 @@ import {
   type DocumentItem,
 } from './api';
 import { DeleteDocumentModal } from './DeleteDocumentModal';
+import { DocumentSections } from './DocumentSections';
 import { formatDate, STATUS_LABEL, STATUS_PILL, VISIBILITY_LABEL } from './document-meta';
 
 const POLL_MS = 3000;
@@ -192,18 +193,14 @@ export default function DocumentPage() {
         {data.is_owner && <Rename key={data.updated_at} doc={data} onSaved={() => reload()} />}
       </section>
 
-      <section className={`${card} flex flex-col gap-2`}>
-        <h2 className={cardTitle}>Start of the text</h2>
-        {data.preview ? (
-          <p className="m-0 whitespace-pre-wrap">{data.preview}</p>
-        ) : (
-          <p className={emptyNote}>
-            {data.status === 'processing'
-              ? 'The text is being read.'
-              : 'No text is indexed for this document.'}
-          </p>
-        )}
-      </section>
+      <DocumentSections
+        id={data.id}
+        status={data.status}
+        version={data.updated_at}
+        kind={data.locator_kind}
+        filename={data.filename}
+        cited={Number.isInteger(cited) && cited > 0 ? cited : null}
+      />
 
       {confirming && (
         <DeleteDocumentModal
