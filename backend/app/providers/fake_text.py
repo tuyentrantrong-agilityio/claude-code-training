@@ -87,10 +87,16 @@ def summary_sentence(
     """Two plain sentences: who talked about what, and what was noted."""
     first = topics[0] if topics else ""
     if language == "vi":
-        head = f"{speakers} ng\u01b0\u1eddi n\u00f3i \u0111\u00e3 trao \u0111\u1ed5i {max(len(topics), 1)} ch\u1ee7 \u0111\u1ec1"
+        head = (
+            f"{speakers} ng\u01b0\u1eddi n\u00f3i \u0111\u00e3 trao \u0111\u1ed5i "
+            f"{max(len(topics), 1)} ch\u1ee7 \u0111\u1ec1"
+        )
         if first:
             head += f', b\u1eaft \u0111\u1ea7u v\u1edbi "{first}"'
-        return f"{head}. Cu\u1ed9c h\u1ecdp ghi nh\u1eadn {follow_ups} vi\u1ec7c c\u1ea7n l\u00e0m v\u00e0 {questions} c\u00e2u h\u1ecfi."
+        return (
+            f"{head}. Cu\u1ed9c h\u1ecdp ghi nh\u1eadn {follow_ups} vi\u1ec7c c\u1ea7n l\u00e0m "
+            f"v\u00e0 {questions} c\u00e2u h\u1ecfi."
+        )
     people = "speaker" if speakers == 1 else "speakers"
     count = max(len(topics), 1)
     head = f"{speakers} {people} talked through {count} {'topic' if count == 1 else 'topics'}"
