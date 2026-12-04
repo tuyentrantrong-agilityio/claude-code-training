@@ -33,3 +33,10 @@ export function createToken(name: string, expiresInDays: ExpiryDays) {
 export function revokeToken(id: string): Promise<void> {
   return api(`/me/tokens/${id}`, { method: 'DELETE' });
 }
+
+export const DELETE_ACCOUNT_PHRASE = 'delete my account';
+
+/** Delete the signed-in account. The server checks the phrase again. */
+export function deleteAccount(confirm: string): Promise<void> {
+  return api('/me', { method: 'DELETE', body: { confirm } });
+}

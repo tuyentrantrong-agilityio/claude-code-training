@@ -8,6 +8,7 @@ in the style of Read AI, from the Recapz design prototype.
 - Backlog (approved task list): `docs/recapz/backlog.md`
 - Run the demo locally, no Google sign-in and no AI keys: `docs/recapz/10-demo.md`
 - Use Recapz from Claude Code or Claude Desktop (MCP): `docs/recapz/11-mcp.md`
+- Security and privacy baseline (headers, rate limits, account deletion): `docs/recapz/12-security.md`
 
 ## Status
 

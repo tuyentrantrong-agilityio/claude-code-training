@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
-from app.api.deps import SESSION_COOKIE, CsrfSession, Db
+from app.api.deps import SESSION_COOKIE, CsrfSession, Db, limit_by_ip
 from app.core.errors import AppError
 from app.core.security import STATE_TTL_SECONDS, new_state, verify_state
 from app.core.settings import Settings, get_settings
@@ -75,7 +75,7 @@ async def google_start(settings: SettingsDep) -> RedirectResponse:
     return response
 
 
-@router.get("/google/callback")
+@router.get("/google/callback", dependencies=[Depends(limit_by_ip("sign_in"))])
 async def google_callback(
     request: Request,
     db: Db,
@@ -113,7 +113,7 @@ async def auth_config(settings: SettingsDep) -> AuthConfigOut:
     return AuthConfigOut(dev_login_enabled=settings.dev_login_enabled)
 
 
-@router.post("/dev-login", status_code=204)
+@router.post("/dev-login", status_code=204, dependencies=[Depends(limit_by_ip("sign_in"))])
 async def dev_login(body: DevLoginIn, request: Request, db: Db, settings: SettingsDep) -> Response:
     """Local development only: sign in by email. Same session cookie as Google sign-in."""
     if not settings.dev_login_enabled:

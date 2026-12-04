@@ -4,11 +4,11 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Depends, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, field_validator
 
-from app.api.deps import CsrfSession, Current, Db
+from app.api.deps import CsrfSession, Current, Db, limit_by_user
 from app.core.settings import get_settings
 from app.db.session import tenant_session
 from app.providers.base import ProviderError
@@ -113,7 +113,7 @@ async def _answer(
     yield _sse("done", {"message_id": str(message_id)})
 
 
-@router.post("/{conversation_id}/messages")
+@router.post("/{conversation_id}/messages", dependencies=[Depends(limit_by_user("ask"))])
 async def post_message(
     conversation_id: uuid.UUID, body: MessageIn, current: CsrfSession, db: Db
 ) -> StreamingResponse:

@@ -56,6 +56,11 @@ class Settings(BaseSettings):
     ask_max_tokens: int = 1000
     sse_poll_interval_seconds: float = 1.0
     sse_max_seconds: float = 600
+    # In-process rate limits (per API instance). 0 turns a rule off.
+    rate_limit_sign_in_per_minute: int = Field(default=10, ge=0)  # per client address
+    rate_limit_upload_per_hour: int = Field(default=20, ge=0)  # per user, meetings and documents
+    rate_limit_ask_per_minute: int = Field(default=30, ge=0)  # per user, Ask and the MCP ask tool
+    rate_limit_token_create_per_hour: int = Field(default=10, ge=0)  # per user
 
     @property
     def upload_extensions(self) -> frozenset[str]:

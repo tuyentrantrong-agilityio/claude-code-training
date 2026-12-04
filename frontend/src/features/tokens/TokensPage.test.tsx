@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { SessionContext } from '../../app/useMe';
 import { ToastProvider } from '../../components/Toast';
 import { setCsrfToken } from '../../lib/api';
-import { mockFetch } from '../../test-helpers';
+import { mockFetch, ownerMe } from '../../test-helpers';
 import TokensPage from './TokensPage';
 
 const existing = {
@@ -27,9 +28,13 @@ const expired = {
 function renderPage() {
   return render(
     <MemoryRouter>
-      <ToastProvider>
-        <TokensPage />
-      </ToastProvider>
+      <SessionContext.Provider
+        value={{ status: 'signed-in', me: ownerMe, refresh: vi.fn(), signOut: vi.fn() }}
+      >
+        <ToastProvider>
+          <TokensPage />
+        </ToastProvider>
+      </SessionContext.Provider>
     </MemoryRouter>,
   );
 }
@@ -52,6 +57,12 @@ describe('TokensPage', () => {
     expect(screen.getByText(/Never used . Never expires/)).toBeInTheDocument();
     expect(screen.getByText('Expired')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Revoke Old one' })).toBeInTheDocument();
+  });
+
+  it('offers account deletion below the tokens', async () => {
+    mockFetch({ 'GET /me/tokens': { body: { items: [] } } });
+    renderPage();
+    expect(await screen.findByRole('region', { name: 'Delete account' })).toBeInTheDocument();
   });
 
   it('shows an empty state without tokens', async () => {

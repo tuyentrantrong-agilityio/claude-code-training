@@ -1,3 +1,4 @@
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Annotated
 
@@ -5,6 +6,7 @@ from fastapi import Depends, Request
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import ratelimit
 from app.core.errors import AppError
 from app.core.log import bind_here
 from app.core.security import csrf_matches, hash_token
@@ -86,3 +88,23 @@ async def require_owner_csrf(
 CsrfSession = Annotated[CurrentSession, Depends(require_csrf)]
 OwnerSession = Annotated[CurrentSession, Depends(require_owner)]
 OwnerCsrfSession = Annotated[CurrentSession, Depends(require_owner_csrf)]
+
+
+def limit_by_ip(rule_name: str) -> Callable[[Request], Awaitable[None]]:
+    """Dependency for routes without a session. Behind a proxy, run uvicorn with
+    --proxy-headers so request.client is the real client address."""
+
+    async def dependency(request: Request) -> None:
+        ratelimit.check(rule_name, request.client.host if request.client else "unknown")
+
+    return dependency
+
+
+def limit_by_user(rule_name: str) -> Callable[[CurrentSession], Awaitable[None]]:
+    """Dependency for state-changing routes. It runs after the CSRF check, so a forged
+    cross-site request cannot use up the quota of the signed-in user."""
+
+    async def dependency(current: CsrfSession) -> None:
+        ratelimit.check(rule_name, str(current.user.id))
+
+    return dependency
