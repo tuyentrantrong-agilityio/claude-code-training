@@ -10,6 +10,13 @@
 - `archive/claude-code-course/`: old course work, read only, never edit or run it.
 - Never put unconfirmed decisions in docs as if they were agreed; mark them as proposals.
 
+## Wrap-up decisions
+
+- Order of work: set up CLAUDE.md and the repo rules first, then let Claude analyze the
+  prototype into a plan.
+- The planned extension is assumed to be a Chrome browser extension (to confirm; a
+  proposal, not agreed).
+
 ## Workflow per work item
 
 1. Read the issue, its row in `06-build-plan.md` and the docs it depends on.

@@ -13,6 +13,7 @@ from functools import partial
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.log import bind, configure_logging, log_fields
 from app.core.settings import get_settings
 from app.db.models.org import Meeting
 from app.db.models.public import Organization
@@ -110,28 +111,51 @@ class Worker:
             attempts=job.attempts,
             max_attempts=self.max_attempts,
         )
+        started = time.perf_counter()
+        with bind(job_id=job_id, meeting_id=job.meeting_id, org=schema):
+            outcome = await self._run_job(ctx, kind, schema, job_id, started)
+            if outcome is None:
+                return True
+            error, attempts_limit = outcome
+            async with tenant_session(schema) as session:
+                final = await queue.mark_failed(session, job_id, error, attempts_limit)
+                if final and job.meeting_id is not None:
+                    await self._fail_meeting(session, job.meeting_id, kind)
+            if final:
+                logger.error("job failed for good", extra=log_fields(kind=kind))
+        return True
+
+    async def _run_job(
+        self, ctx: JobContext, kind: str, schema: str, job_id: uuid.UUID, started: float
+    ) -> tuple[str, int] | None:
+        """Run the handler; None on success, else (error text, max attempts to apply)."""
         max_attempts = self.max_attempts
+
+        def fields(**more: object) -> dict[str, dict[str, object]]:
+            ms = round((time.perf_counter() - started) * 1000, 1)
+            return log_fields(kind=kind, attempt=ctx.attempts, duration_ms=ms, **more)
+
+        logger.info("job started", extra=log_fields(kind=kind, attempt=ctx.attempts))
         try:
             await dispatch(kind, ctx)
         except UnknownJobKindError as exc:
-            logger.error("job %s kind=%s schema=%s: %s", job_id, kind, schema, exc)
-            error, max_attempts = str(exc), 0
+            logger.error("job unknown kind", extra=fields())
+            return str(exc), 0
         except NonRetryableJobError as exc:
-            logger.error("job %s kind=%s schema=%s failed for good: %s", job_id, kind, schema, exc)
-            error, max_attempts = f"{type(exc).__name__}: {exc}", 0
+            logger.error("job failed, not retryable", extra=fields(error=type(exc).__name__))
+            return f"{type(exc).__name__}: {exc}", 0
         except Exception as exc:
-            logger.exception("job %s kind=%s schema=%s failed", job_id, kind, schema)
-            error = f"{type(exc).__name__}: {exc}"
-        else:
-            async with tenant_session(schema) as session:
-                await queue.mark_succeeded(session, job_id)
-            logger.info("job %s kind=%s schema=%s succeeded", job_id, kind, schema)
-            return True
+            logger.error(
+                "job attempt failed: %s",
+                type(exc).__name__,
+                exc_info=True,
+                extra=fields(will_retry=ctx.attempts < max_attempts),
+            )
+            return f"{type(exc).__name__}: {exc}", max_attempts
         async with tenant_session(schema) as session:
-            final = await queue.mark_failed(session, job_id, error, max_attempts)
-            if final and job.meeting_id is not None:
-                await self._fail_meeting(session, job.meeting_id, kind)
-        return True
+            await queue.mark_succeeded(session, job_id)
+        logger.info("job succeeded", extra=fields())
+        return None
 
     @staticmethod
     async def _fail_meeting(session: AsyncSession, meeting_id: uuid.UUID, kind: str) -> None:
@@ -183,7 +207,8 @@ async def _main() -> None:
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    settings = get_settings()
+    configure_logging(settings.log_level, settings.log_format)
     asyncio.run(_main())
 
 

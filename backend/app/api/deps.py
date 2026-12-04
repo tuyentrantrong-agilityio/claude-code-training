@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
+from app.core.log import bind_here
 from app.core.security import csrf_matches, hash_token
 from app.core.settings import get_settings
 from app.db.models.public import Membership, Organization, User
@@ -56,6 +57,7 @@ async def get_current_session(request: Request, db: Db) -> CurrentSession:
     if row is None:
         raise not_signed_in()
     user, organization, role = row
+    bind_here(org=organization.schema_name)
     return CurrentSession(user, organization, role, organization.schema_name, session_id)
 
 
