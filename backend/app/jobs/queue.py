@@ -1,5 +1,6 @@
 """Job queue primitives. Every function runs inside an org tenant session."""
 
+import logging
 import uuid
 from datetime import datetime, timedelta
 
@@ -7,7 +8,10 @@ from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.log import log_fields
 from app.db.models.org import Job
+
+logger = logging.getLogger(__name__)
 
 BACKOFF_BASE_SECONDS = 5.0
 BACKOFF_CAP_SECONDS = 600.0
@@ -55,6 +59,14 @@ async def enqueue(
     while True:
         job_id = await session.scalar(stmt)
         if job_id is not None:
+            logger.info(
+                "job queued",
+                extra=log_fields(
+                    job_id=str(job_id),
+                    kind=kind,
+                    meeting_id=str(meeting_id) if meeting_id else None,
+                ),
+            )
             return job_id
         # Conflict: look up the active job. It may finish in between, so retry.
         existing = await session.scalar(

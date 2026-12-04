@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=(".env", "../.env"), extra="ignore")
 
     app_env: str = "development"
+    log_level: str = "INFO"
+    log_format: str = "json"  # "json" or "text"
     database_url: str = "postgresql+asyncpg://recapz:recapz@localhost:5432/recapz"
     cors_origins: list[str] = ["http://localhost:5173"]
     worker_poll_interval_seconds: float = 2.0

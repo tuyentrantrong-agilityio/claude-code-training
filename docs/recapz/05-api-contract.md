@@ -448,6 +448,7 @@ as `GET /follow-ups`, ready and non-deleted meetings only), at most 4.
 | GET | `/admin/invites` | Pending invites |
 | POST | `/admin/invites` | `{"email": "...", "role": "member"}` |
 | DELETE | `/admin/invites/{id}` | Revoke |
+| GET | `/admin/jobs` | Owner only. Recent jobs; query `state`, `meeting_id`, `limit`; error type only |
 
 ## 8. Health
 

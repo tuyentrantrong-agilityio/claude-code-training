@@ -153,3 +153,30 @@ async def test_removing_member_revokes_their_sessions(
             await db.scalars(select(SessionRow).where(SessionRow.user_id == member_id))
         ).all()
         assert revoked and all(s.revoked_at is not None for s in revoked)
+
+
+async def test_jobs_view_is_owner_only_and_hides_error_text(
+    client: AsyncClient, google: FakeGoogle
+) -> None:
+    from app.db.models.org import Job
+    from app.db.session import tenant_session
+
+    org, _, _ = await owner_client(client, google)
+    async with tenant_session(org.schema_name) as session:
+        session.add(
+            Job(kind="decode", state="failed", attempts=3, last_error="ValueError: private words")
+        )
+    rows = (await client.get("/api/v1/admin/jobs?state=failed")).json()
+    assert len(rows) == 1
+    assert rows[0]["kind"] == "decode"
+    assert rows[0]["error_type"] == "ValueError"
+    assert "private words" not in str(rows)
+    assert (await client.get("/api/v1/admin/jobs?state=queued")).json() == []
+
+    await sign_in_member(client, google, org)
+    assert (await client.get("/api/v1/admin/jobs")).status_code == 403
+
+
+async def sign_in_member(client: AsyncClient, google: FakeGoogle, org) -> None:  # type: ignore[no-untyped-def]
+    await add_member(org, "m2@example.com", "member")
+    await sign_in(client, google, "m2@example.com")

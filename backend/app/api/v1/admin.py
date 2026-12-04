@@ -1,8 +1,8 @@
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, EmailStr
 from sqlalchemy import Select, func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -10,12 +10,15 @@ from sqlalchemy.exc import IntegrityError
 from app.api.deps import Db, OwnerCsrfSession, OwnerSession
 from app.core.errors import AppError
 from app.core.settings import get_settings
+from app.db.models.org import Job
 from app.db.models.public import Invite, Membership, User
 from app.db.models.public import Session as SessionRow
+from app.db.session import tenant_session
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
 Role = Literal["owner", "member"]
+JobState = Literal["queued", "running", "succeeded", "failed"]
 
 
 class MemberOut(BaseModel):
@@ -186,3 +189,46 @@ async def revoke_invite(invite_id: uuid.UUID, current: OwnerCsrfSession, db: Db)
     invite.revoked_at = datetime.now(UTC)
     await db.commit()
     return Response(status_code=204)
+
+
+class JobOut(BaseModel):
+    id: str
+    kind: str
+    state: str
+    attempts: int
+    meeting_id: str | None
+    document_id: str | None
+    error_type: str | None  # exception class only; the message may echo input
+    run_after: datetime
+    updated_at: datetime
+
+
+@router.get("/jobs")
+async def list_jobs(
+    current: OwnerSession,
+    state: JobState | None = None,
+    meeting_id: uuid.UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> list[JobOut]:
+    """Recent background jobs of the organization, newest first (debugging aid)."""
+    stmt = select(Job).order_by(Job.updated_at.desc(), Job.id).limit(limit)
+    if state is not None:
+        stmt = stmt.where(Job.state == state)
+    if meeting_id is not None:
+        stmt = stmt.where(Job.meeting_id == meeting_id)
+    async with tenant_session(current.schema_name) as session:
+        jobs = (await session.scalars(stmt)).all()
+    return [
+        JobOut(
+            id=str(j.id),
+            kind=j.kind,
+            state=j.state,
+            attempts=j.attempts,
+            meeting_id=str(j.meeting_id) if j.meeting_id else None,
+            document_id=str(j.document_id) if j.document_id else None,
+            error_type=j.last_error.split(":", 1)[0][:100] if j.last_error else None,
+            run_after=j.run_after,
+            updated_at=j.updated_at,
+        )
+        for j in jobs
+    ]
