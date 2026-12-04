@@ -13,6 +13,7 @@ from mcp_types import ToolAnnotations
 from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import ratelimit
 from app.core.errors import AppError
 from app.db.session import tenant_session
 from app.providers.base import ProviderError
@@ -180,6 +181,10 @@ def build_server() -> MCPServer[Any]:
         question: Annotated[str, Field(min_length=1, max_length=2000, description="Question.")],
     ) -> dict[str, Any]:
         """Answer a question from the user's meetings and documents, with citations."""
+        try:
+            ratelimit.check("ask", str(_principal().user_id))  # same budget as Ask in the app
+        except AppError as exc:
+            raise ToolError(exc.message) from exc
         async with _session() as (session, principal):
             try:
                 answer = await knowledge.answer_question(

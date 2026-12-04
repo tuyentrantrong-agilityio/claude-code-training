@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { useMe } from '../../app/useMe';
 import { EmptyState } from '../../components/EmptyState';
 import { Modal } from '../../components/Modal';
 import { PageHeader } from '../../components/PageHeader';
@@ -19,6 +20,7 @@ import {
   type CreatedToken,
   type ExpiryDays,
 } from './api';
+import { DeleteAccountSection } from './DeleteAccountSection';
 
 const field =
   'h-[38px] rounded-control border border-line bg-surface px-3 text-ink disabled:opacity-60';
@@ -83,6 +85,7 @@ function NewTokenNotice({ created, onDone }: { created: CreatedToken; onDone: ()
 
 export default function TokensPage() {
   const toast = useToast();
+  const { refresh } = useMe();
   const { data, error, loading, reload } = useLoad(listTokens);
   const [name, setName] = useState('');
   const [expiry, setExpiry] = useState('30');
@@ -209,6 +212,8 @@ export default function TokensPage() {
           ))}
         </ul>
       </section>
+
+      <DeleteAccountSection onDeleted={refresh} />
 
       {toRevoke && (
         <Modal title="Revoke this token?" onClose={() => setToRevoke(null)}>

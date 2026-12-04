@@ -118,7 +118,7 @@ All tools are read only and return JSON. Ids come from the search tools.
 | `get_transcript` | `meeting_id`, `start_ms?`, `end_ms?` (keep segments overlapping the range), `max_segments` (1 to 500, default 200) | `segments`: `speaker`, `start_ms`, `text`; `truncated` |
 | `list_follow_ups` | `scope` (`mine` default, `everyone`), `done` (default `false`: open items), `limit` (1 to 100, default 20) | `follow_ups` with `text`, owner, `at_ms`, `state`, `meeting_id`, `meeting_title` |
 | `search_knowledge` | `query`, `limit` (1 to 20, default 8) | `hits`: passages from meetings and from documents you may see, each with citation info (`type`, `meeting_id`, `meeting_title`, `at_ms` or `document_id`, `document_title`, `page`, `locator`) and a `snippet`. Hybrid text and vector search, no LLM call |
-| `ask` | `question` | `answer` and `citations` (same fields as above). Runs the Ask pipeline with the configured LLM provider and returns the whole answer |
+| `ask` | `question` | `answer` and `citations` (same fields as above). Runs the Ask pipeline with the configured LLM provider and returns the whole answer. Shares the per-user Ask rate limit (30 a minute by default); over it, the tool returns an error with the seconds to wait |
 | `list_documents` | `scope` (`all` default, `mine`, `shared`), `limit` (1 to 100, default 20) | `documents`: `id`, `title`, `filename`, `visibility`, `status`, `owner`, `is_owner` |
 
 Errors (unknown meeting, provider down) come back as a tool error with a short message.

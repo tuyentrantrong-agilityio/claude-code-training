@@ -11,6 +11,7 @@ from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy.engine import make_url
 
 from app.api.v1.auth import STATE_COOKIE
+from app.core import ratelimit
 from app.core.security import new_state
 from app.core.settings import get_settings
 from app.db.migrate import upgrade_public
@@ -113,6 +114,14 @@ async def fresh_engine() -> AsyncIterator[None]:
     yield
     await get_engine().dispose()
     reset_engine_cache()
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limits() -> Iterator[None]:
+    """Counters live in process memory; every test starts with empty ones."""
+    ratelimit.limiter.reset()
+    yield
+    ratelimit.limiter.reset()
 
 
 @pytest.fixture

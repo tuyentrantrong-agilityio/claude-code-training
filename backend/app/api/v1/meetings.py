@@ -9,12 +9,12 @@ from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, File, Form, Query, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, field_validator
 from sqlalchemy import select
 
-from app.api.deps import CsrfSession, Current, Db
+from app.api.deps import CsrfSession, Current, Db, limit_by_user
 from app.core.errors import AppError
 from app.core.settings import get_settings
 from app.db.models.org import Meeting, Recording
@@ -45,7 +45,7 @@ async def _limited(upload: UploadFile, max_bytes: int) -> AsyncIterator[bytes]:
         yield chunk
 
 
-@router.post("/uploads", status_code=201)
+@router.post("/uploads", status_code=201, dependencies=[Depends(limit_by_user("upload"))])
 async def upload_meeting(
     current: CsrfSession,
     file: Annotated[UploadFile, File()],

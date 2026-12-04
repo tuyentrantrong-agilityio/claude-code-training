@@ -31,9 +31,9 @@ is the reviewed source until then.
 | 401 | `not_signed_in`, `invalid_token` (MCP endpoint only) |
 | 403 | `not_invited`, `owner_only`, `not_document_owner`, `csrf_failed` |
 | 404 | `<resource>_not_found` (also for resources of another organization) |
-| 409 | `stage_already_running`, `invite_exists` |
+| 409 | `stage_already_running`, `invite_exists`, `last_owner` |
 | 413 | `file_too_large` |
-| 429 | `usage_limit_reached` |
+| 429 | `rate_limited` (with `Retry-After`), `usage_limit_reached` |
 | 500 | `internal_error` (with a request id) |
 
 ## 2. Auth and session
@@ -44,6 +44,51 @@ is the reviewed source until then.
 | GET | `/auth/google/callback` | Create session if the email is a member or has a valid invite; otherwise redirect to sign-in with `not_invited` |
 | POST | `/auth/sign-out` | End the session |
 | GET | `/me` | `{user, organization, role, csrf_token}` |
+| DELETE | `/me` | Delete your own account (CSRF). Body `{"confirm": "delete my account"}`; returns 204 and clears the session cookie. See "Account deletion" below |
+
+### Rate limits and security headers
+
+Rate limits are counted in memory per API process (`12-security.md`). Over the limit, the
+API answers `429` with the error format (`code: rate_limited`, `details.retry_after_seconds`)
+and a `Retry-After` header in seconds. Defaults, all settings (`RATE_LIMIT_*`, 0 turns a
+rule off):
+
+| Rule | Routes | Key | Default |
+|---|---|---|---|
+| sign-in | `GET /auth/google/callback`, `POST /auth/dev-login` | client address | 10 per minute |
+| upload | `POST /meetings/uploads`, `POST /documents` | user | 20 per hour |
+| ask | `POST /conversations/{id}/messages`, MCP tool `ask` | user | 30 per minute |
+| token creation | `POST /me/tokens` | user | 10 per hour |
+
+The MCP `ask` tool shares the budget of the app's Ask. Over the limit it returns a tool
+error ("Too many questions. Try again in N seconds.") instead of HTTP 429. Per-user rules
+count a request only after the session and CSRF checks pass.
+
+Every response carries `X-Content-Type-Options: nosniff`, `Referrer-Policy`,
+`X-Frame-Options: DENY`, a `Content-Security-Policy` (`default-src 'none'; frame-ancestors
+'none'` on `/api` and `/mcp`), `Permissions-Policy` (camera, microphone and geolocation
+off) and, when `APP_ENV` is not `development`, `Strict-Transport-Security`.
+
+### Account deletion
+
+`DELETE /me` with `{"confirm": "delete my account"}` (any other text is
+`400 confirmation_required`). It removes:
+
+- all sessions and personal access tokens of the user,
+- the user's memberships (in every organization they belong to),
+- their private documents (rows, search chunks and stored files) and their Ask
+  conversations.
+
+It keeps, for the organization: meetings the user uploaded and documents shared with the
+organization. The user record stays but is anonymized (email replaced by
+`deleted-<id>@deleted.invalid`, name `Former member`, no Google link), so those records
+show "Former member". Speaker names linked to the user and follow-up owner names become
+"Former member". The email can be invited again later and starts as a new user.
+
+A user who is the only owner of an organization gets `409 last_owner` and nothing is
+changed; another member must be made an owner first (`PATCH /admin/members/{user_id}`).
+There is no audit log table yet, so the deletion is not recorded (`/admin/audit` is
+reserved for a later phase).
 
 ### Personal access tokens
 

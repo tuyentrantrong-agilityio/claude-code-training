@@ -6,11 +6,11 @@ from pathlib import PurePosixPath
 from typing import Annotated, Any, Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, File, Form, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, field_validator
 
-from app.api.deps import CsrfSession, Current
+from app.api.deps import CsrfSession, Current, limit_by_user
 from app.core.errors import AppError
 from app.core.settings import get_settings
 from app.db.models.org import Document
@@ -55,7 +55,7 @@ def _check_content(head: bytes, ext: str) -> None:
         raise AppError("invalid_file", "This is not a text file.")
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, dependencies=[Depends(limit_by_user("upload"))])
 async def upload_document(
     current: CsrfSession,
     file: Annotated[UploadFile, File()],

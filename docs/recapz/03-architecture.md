@@ -122,6 +122,7 @@ fallback: it needs a GPU for reasonable speed, which makes deployment harder.
 - Provider keys and OAuth secrets only in environment variables.
 - Refresh tokens (calendar, later) encrypted at rest.
 - Org isolation tests: a user of org A gets 404 for every resource of org B.
+- Headers, rate limits, account deletion and the threat list: `12-security.md`.
 
 ## 8. Local development (proposal)
 
