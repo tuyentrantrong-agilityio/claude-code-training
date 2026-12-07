@@ -220,7 +220,7 @@ describe('AskPage', () => {
     expect(await screen.findByText('Answer')).toBeInTheDocument();
     expect(api.count('POST /conversations')).toBe(1);
     expect(api.bodies('POST /conversations/c1/messages')).toEqual([{ text: 'what is next' }]);
-    expect(where()).toBe('/ask?c=c1');
+    await waitFor(() => expect(where()).toBe('/ask?c=c1'));
   });
 
   it('?meeting= shows the scope banner and creates a scoped chat', async () => {
@@ -241,7 +241,7 @@ describe('AskPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'List my open follow-ups' }));
     expect(await screen.findByText('Scoped')).toBeInTheDocument();
     expect(api.bodies('POST /conversations')).toEqual([{ scope_meeting_id: 'm7' }]);
-    expect(where()).toBe('/ask?c=c1');
+    await waitFor(() => expect(where()).toBe('/ask?c=c1'));
     expect(screen.getByText('Design review')).toBeInTheDocument();
   });
 
@@ -255,7 +255,7 @@ describe('AskPage', () => {
     renderAsk('/ask?q=Summarize%20this%20meeting&meeting=m7');
     await waitFor(() => expect(api.count('POST /conversations/c1/messages')).toBe(1));
     expect(api.bodies('POST /conversations')).toEqual([{ scope_meeting_id: 'm7' }]);
-    expect(where()).toBe('/ask?c=c1');
+    await waitFor(() => expect(where()).toBe('/ask?c=c1'));
   });
 
   it('lists chats, switches between them and deletes one after confirming', async () => {
@@ -325,7 +325,7 @@ describe('AskPage', () => {
     fireEvent.click(within(nav).getByRole('link', { name: 'Second question' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('could not be completed');
     expect(screen.queryByText('First answer')).not.toBeInTheDocument();
-    expect(where()).toBe('/ask?c=c2');
+    await waitFor(() => expect(where()).toBe('/ask?c=c2'));
 
     fireEvent.click(within(nav).getByRole('button', { name: 'Delete chat Second question' }));
     fireEvent.click(within(nav).getByRole('button', { name: 'Delete chat First question' }));
