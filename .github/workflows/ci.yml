@@ -55,3 +55,13 @@ jobs:
       - run: npm run typecheck
       - run: npm run test
       - run: npm run build
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build backend image (API, worker and migrate)
+        run: docker build --tag recapz-backend:ci backend
+      - name: Build web image
+        run: docker build --tag recapz-web:ci frontend

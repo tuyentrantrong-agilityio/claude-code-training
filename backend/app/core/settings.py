@@ -5,6 +5,19 @@ from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_SECRET_KEY = "dev-only-secret-key-do-not-use-in-production"
+MIN_PRODUCTION_SECRET_LENGTH = 32
+# Fragments that mark a secret as copied from an example file (compared in lower case).
+PLACEHOLDER_SECRET_FRAGMENTS = (
+    "changeme",
+    "change-me",
+    "change_me",
+    "replace",
+    "placeholder",
+    "example",
+    "dev-only",
+    "your-secret",
+    "your_secret",
+)
 
 
 class Settings(BaseSettings):
@@ -41,6 +54,7 @@ class Settings(BaseSettings):
     google_client_secret: str = ""
     google_redirect_uri: str = "http://localhost:8000/api/v1/auth/google/callback"
     frontend_url: str = "http://localhost:5173"
+    allow_fake_providers: bool = False  # production only: explicit opt-in for demo deployments
     dev_login_enabled: bool = False  # local demos only; refused unless APP_ENV is development
     session_ttl_days: int = 14
     invite_ttl_days: int = 7
@@ -85,6 +99,48 @@ class Settings(BaseSettings):
         if self.dev_login_enabled and self.app_env != "development":
             raise ValueError("DEV_LOGIN_ENABLED can only be true when APP_ENV is development")
         return self
+
+    @model_validator(mode="after")
+    def _production_is_safe(self) -> Self:
+        if self.app_env != "production":
+            return self
+        problems: list[str] = []
+        secret = self.secret_key
+        lowered = secret.lower()
+        if (
+            len(secret) < MIN_PRODUCTION_SECRET_LENGTH
+            or len(set(secret)) < 8
+            or any(fragment in lowered for fragment in PLACEHOLDER_SECRET_FRAGMENTS)
+        ):
+            problems.append(
+                f"SECRET_KEY must be a random value of at least {MIN_PRODUCTION_SECRET_LENGTH} "
+                "characters, not a placeholder (generate one with: openssl rand -hex 32)"
+            )
+        fake = [name for name, value in self._provider_choices() if value.strip().lower() == "fake"]
+        if fake and not self.allow_fake_providers:
+            problems.append(
+                f"fake providers are set for {', '.join(fake)}; configure real providers or set "
+                "ALLOW_FAKE_PROVIDERS=true for a demo deployment"
+            )
+        if not self.frontend_url.lower().startswith("https://"):
+            problems.append(
+                "FRONTEND_URL must start with https:// because session cookies are Secure "
+                "in production and browsers drop them over plain http"
+            )
+        if self.google_client_id and not self.google_redirect_uri.lower().startswith("https://"):
+            problems.append("GOOGLE_REDIRECT_URI must start with https:// in production")
+        if problems:
+            raise ValueError("unsafe production configuration: " + "; ".join(problems))
+        return self
+
+    def _provider_choices(self) -> list[tuple[str, str]]:
+        # Only the functions the app calls today. Streaming speech to text and text to speech
+        # have no real adapter and no caller yet, so "fake" there is not a configuration error.
+        return [
+            ("PROVIDER_STT_BATCH", self.provider_stt_batch),
+            ("PROVIDER_LLM", self.provider_llm),
+            ("PROVIDER_EMBEDDING", self.provider_embedding),
+        ]
 
 
 @lru_cache
