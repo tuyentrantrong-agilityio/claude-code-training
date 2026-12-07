@@ -1,0 +1,114 @@
+# Production-like stack: db, one-shot migrate, api, worker, web (docs/recapz/13-deployment.md).
+#
+#   cp .env.production.example .env.production      # then fill it in
+#   docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+#
+# --env-file feeds the ${...} values below; env_file feeds the containers. Same file for both.
+# The dev workflow (docker-compose.yml, db only) is separate and unchanged.
+name: recapz-prod
+
+x-backend: &backend
+  build:
+    context: ./backend
+  image: recapz-backend:${RECAPZ_TAG:-local}
+  env_file: .env.production
+  environment: &backend-env
+    # Built from the Postgres values so the password lives in one place only.
+    DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-recapz}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.production}@db:5432/${POSTGRES_DB:-recapz}
+    STORAGE_DIR: /data/recordings
+    # The API port is not published; only the web container reaches it, so its address is
+    # trusted for X-Forwarded-For (the web container passes the real client address).
+    FORWARDED_ALLOW_IPS: "*"
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  read_only: true
+  tmpfs:
+    - /tmp
+  logging: &logging
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-recapz}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.production}
+      POSTGRES_DB: ${POSTGRES_DB:-recapz}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Release step: upgrades the public schema and every organization schema, then exits.
+  # api and worker start only after it finished successfully. Safe to run again (idempotent).
+  migrate:
+    <<: *backend
+    command: ["python", "-m", "app.db.cli", "migrate"]
+    restart: "no"
+    healthcheck:
+      disable: true
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    volumes:
+      - storage:/data/recordings
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *backend
+    command: ["python", "-m", "app.jobs.worker"]
+    volumes:
+      - storage:/data/recordings
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      # The worker has no HTTP port; this only proves the process is still the main one.
+      test: ["CMD-SHELL", "grep -q app.jobs.worker /proc/1/cmdline"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  web:
+    build:
+      context: ./frontend
+    image: recapz-web:${RECAPZ_TAG:-local}
+    environment:
+      CLIENT_MAX_BODY_SIZE: ${CLIENT_MAX_BODY_SIZE:-600m}
+    ports:
+      # Bound to the loopback by default: put a TLS proxy (Caddy, nginx, a load balancer)
+      # in front. Set WEB_BIND=0.0.0.0 only for a quick check over plain http.
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:8080"
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *logging
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  storage:

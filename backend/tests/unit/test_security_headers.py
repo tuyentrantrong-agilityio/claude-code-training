@@ -11,6 +11,7 @@ from app.core.errors import AppError
 from app.core.security_headers import SecurityHeadersMiddleware
 from app.core.settings import get_settings
 from app.main import create_app
+from tests.unit.prod_settings import PRODUCTION_ENV
 
 
 async def _ok(_request: Request) -> Response:
@@ -93,6 +94,9 @@ async def test_the_real_app_adds_headers_to_errors_and_hsts_follows_app_env(
     async def get(env: str) -> Response:
         monkeypatch.setenv("APP_ENV", env)
         monkeypatch.setenv("SECRET_KEY", "test-secret-key")
+        if env == "production":
+            for name, value in PRODUCTION_ENV.items():
+                monkeypatch.setenv(name, value)
         get_settings.cache_clear()
         app = create_app()
 

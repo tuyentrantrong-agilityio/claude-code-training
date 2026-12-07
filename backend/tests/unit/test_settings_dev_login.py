@@ -1,6 +1,7 @@
 import pytest
 
 from app.core.settings import Settings
+from tests.unit.prod_settings import PRODUCTION_KWARGS
 
 
 def test_dev_login_is_off_by_default() -> None:
@@ -18,7 +19,7 @@ def test_dev_login_is_refused_outside_development(env: str) -> None:
 
 
 def test_dev_login_off_is_fine_in_production() -> None:
-    assert Settings(app_env="production", secret_key="x").dev_login_enabled is False
+    assert Settings(**PRODUCTION_KWARGS).dev_login_enabled is False
 
 
 def test_dev_login_is_read_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:

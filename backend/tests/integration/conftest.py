@@ -39,15 +39,15 @@ def _reachable() -> bool:
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     here = os.path.dirname(__file__)
-    skip = None
-    for item in items:
-        if not str(item.fspath).startswith(here):
-            continue
+    ours = [item for item in items if str(item.fspath).startswith(here)]
+    if not ours:
+        return
+    # Check once per session, so one slow connect cannot skip only part of the suite.
+    reachable = _reachable()
+    for item in ours:
         item.add_marker(pytest.mark.integration)
-        if skip is None and not _reachable():
-            skip = pytest.mark.skip(reason="database is unreachable")
-        if skip is not None:
-            item.add_marker(skip)
+        if not reachable:
+            item.add_marker(pytest.mark.skip(reason="database is unreachable"))
 
 
 def _dsn(db: str) -> str:

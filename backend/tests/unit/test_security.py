@@ -10,6 +10,7 @@ from app.core.security import (
     verify_state,
 )
 from app.core.settings import DEV_SECRET_KEY, Settings
+from tests.unit.prod_settings import PRODUCTION_KWARGS
 
 KEY = "unit-test-key"
 
@@ -51,4 +52,4 @@ def test_settings_secret_key_rules() -> None:
     assert Settings(app_env="development", secret_key="").secret_key == DEV_SECRET_KEY
     with pytest.raises(ValueError):
         Settings(app_env="production", secret_key="")
-    assert Settings(app_env="production", secret_key="x").secret_key == "x"
+    assert Settings(**PRODUCTION_KWARGS).secret_key == PRODUCTION_KWARGS["secret_key"]
