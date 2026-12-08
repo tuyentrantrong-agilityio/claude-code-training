@@ -1,5 +1,9 @@
 # Google Cloud setup (T37, work item F-07)
 
+Status: written from the Google console as documented; it has not been followed against a
+real project yet, so T37 is pending (`15-status.md`). The sign-in code is tested with a fake
+Google client, and local demos use the developer sign-in of `10-demo.md`.
+
 Steps to create the Google Cloud project and OAuth client that Recapz needs for Google
 sign-in (T10) and, later, Google Calendar (T18). This is done by hand in the Google Cloud
 console with your own Google account; nothing here can be automated from the repository.

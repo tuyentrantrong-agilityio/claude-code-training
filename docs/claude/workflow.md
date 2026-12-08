@@ -5,7 +5,9 @@
 - Prototype: https://claude.ai/artifact/5dS2kuzsPwZsnydb4Aj2Ji. UI and behaviour must
   match it unless a decision doc says otherwise.
 - `docs/recapz/`: inventory (01), requirements (02), architecture (03), data model (04),
-  API contract (05), build plan (06), build guide (07), backlog.
+  API contract (05), build plan (06), build guide (07), Google Cloud setup (08), AI
+  providers (09), demo (10), MCP (11), security (12), deployment (13), user guide (14),
+  status (15), backlog. `README.md` has the table of all docs.
 - GitHub issues T01 to T45 track the work; `06-build-plan.md` lists the work items.
 - `archive/claude-code-course/`: old course work, read only, never edit or run it.
 - Never put unconfirmed decisions in docs as if they were agreed; mark them as proposals.

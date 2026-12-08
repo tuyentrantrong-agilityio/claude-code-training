@@ -2,7 +2,9 @@
 
 - Stack: FastAPI, SQLAlchemy async, Alembic, PostgreSQL (one schema per organization).
 - Database: `docker compose up -d db` from the repository root.
-- From `backend/`: `uv sync`, `uv run fastapi dev app/main.py`.
+- From `backend/`: `uv sync`, `uv run python -m app.db.cli migrate` (public schema, then
+  every organization schema), `uv run fastapi dev app/main.py`, and in a second terminal the
+  worker `uv run python -m app.jobs.worker` (needed for uploads, Retry and documents).
 - Checks: `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy`,
   `uv run pytest`.
 - Routers stay thin; logic lives in `app/services`.

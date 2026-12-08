@@ -1,10 +1,10 @@
 # Recapz build guide (T04, part 2)
 
 How to work in this repository: layout, local setup, conventions, testing and the pull
-request flow. Sections marked *(after F-01)* describe the setup that the first
-foundation work item creates.
+request flow. Checked against the code on 2026-12-08; the F-01 to F-09 foundation items
+are done, so nothing here is a target any more.
 
-## 1. Repository layout (target)
+## 1. Repository layout
 
 ```
 backend/                 FastAPI app (Python, uv)
@@ -13,6 +13,8 @@ backend/                 FastAPI app (Python, uv)
     core/                settings, logging, security, errors
     db/                  engine, session, tenant search_path, models
     jobs/                worker loop and job handlers
+    mcp_server/          the /mcp endpoint and its read-only tools (11-mcp.md)
+    storage/             storage interface and local disk implementation
     providers/           STT, LLM, embedding, TTS interfaces and adapters (incl. fakes)
     services/            business logic, no FastAPI imports
   migrations/            Alembic: public/ and org/ version folders
@@ -21,41 +23,45 @@ frontend/                React app (Vite, TypeScript, Tailwind)
   src/
     app/                 router, layout, providers
     components/          shared UI (avatar, stamp, switch, modal, empty state, toast)
-    features/            one folder per screen (home, meetings, report, ask, ...)
-    lib/                 api client, sse helper, formatters
-  tests/
+    features/            one folder per screen (home, meetings, ask, documents, ...)
+    lib/                 api client, sse helper, useLoad hook, formatters
+  e2e/                   Playwright flows and the E2E backend start script
 docs/recapz/             planning docs (numbered)
 docker-compose.yml       PostgreSQL with pgvector for local development
-.env.example             every variable the apps read
+docker-compose.prod.yml  single-host stack: db, migrate, api, worker, web (13-deployment.md)
+.env.example             the settings you normally change
+.env.production.example  production variables (13-deployment.md)
+.claude/                 hooks, run-checks skill, reviewer and ui-parity subagents
 .github/                 CI workflow, PR template
 ```
 
-## 2. Local setup *(after F-01)*
+## 2. Local setup
 
 Prerequisites: Git, Docker Desktop, Python 3.12 with `uv`, Node.js 22 with npm, ffmpeg
-(needed from P-02).
+(decode job, audio tests and the demo data).
 
 ```
 copy .env.example .env          # PowerShell; or: cp .env.example .env
 docker compose up -d db
 cd backend
 uv sync
-uv run alembic upgrade head     # after F-04
+uv run python -m app.db.cli migrate   # public schema, then every organization schema
 uv run fastapi dev app/main.py  # http://127.0.0.1:8000/api/v1/health
 cd ../frontend
 npm install
 npm run dev                     # http://127.0.0.1:5173
 ```
 
-The worker (after F-05): `cd backend && uv run python -m app.jobs.worker`.
+The worker: `cd backend && uv run python -m app.jobs.worker`. Demo data and sign-in without
+Google: `10-demo.md`.
 
 ## 3. Configuration
 
 - All settings come from environment variables, read in `app/core/settings.py`.
-- `.env` is never committed; `.env.example` lists every variable with a safe default or
-  an empty value.
-- Provider keys, OAuth secrets and the encryption key exist only in `.env` and in the
-  CI or deploy secrets.
+- `.env` is never committed; `.env.example` lists the settings you normally change with a
+  safe default or an empty value. Tuning settings are only in `settings.py` and
+  `13-deployment.md`.
+- Provider keys and OAuth secrets exist only in `.env` and in the CI or deploy secrets.
 
 ## 4. Conventions
 
@@ -75,7 +81,7 @@ The worker (after F-05): `cd backend && uv run python -m app.jobs.worker`.
 
 ### Frontend
 - TypeScript strict, eslint and prettier.
-- Server state with TanStack Query; no global store until it is needed.
+- Server state through the small `useLoad` hook (`src/lib/useLoad.ts`); no global store.
 - Components follow the prototype names and states (empty, processing, incomplete).
 
 ## 5. Testing
@@ -85,7 +91,7 @@ The worker (after F-05): `cd backend && uv run python -m app.jobs.worker`.
 | Backend unit | pytest | yes | no database, no network |
 | Backend integration | pytest + PostgreSQL | yes (service container) | real migrations, tenant isolation |
 | Frontend unit | vitest + Testing Library | yes | components and hooks |
-| E2E | Playwright | from M3 | main flows against a seeded stack |
+| E2E | Playwright | yes (`e2e` job) | 6 flows plus a sign-in setup, against a seeded stack |
 
 - AI providers are replaced by fakes in tests; recorded fixtures live in
   `backend/tests/fixtures/`.
@@ -116,6 +122,8 @@ shared branch.
 - The reviewer subagent (F-03) reviews each PR diff against this guide; the UI-parity
   subagent compares screens with the prototype.
 
-## 8. Google Cloud setup *(F-07, filled in when done)*
+## 8. Google Cloud setup
 
-Placeholder for the OAuth client, consent screen, scopes, redirect URIs and test users.
+Steps for the OAuth client, consent screen, scopes, redirect URIs and test users are in
+`08-google-cloud-setup.md`. The setup has not been done against a real Google project yet
+(T37 is pending, see `15-status.md`); local work uses the developer sign-in of `10-demo.md`.
