@@ -1,6 +1,9 @@
 # AI provider choice (T03)
 
-Status: **Proposal** for review. Prices were read from the vendors' pages on 2026-11-26
+Status: the choice below is still a **Proposal** and has not been confirmed. The adapters
+for it are built (section 7) and tested against mocked HTTP only; no real key has been
+used yet (see `15-status.md`). Every function defaults to `fake`, which is what the demo,
+the tests and the E2E suite use. Prices were read from the vendors' pages on 2026-11-26
 (links at the end) and change often; check them again before going live. Cost examples
 are our own arithmetic from those list prices.
 
@@ -76,16 +79,22 @@ audio seconds and tokens per call, so the monthly limits in T27 can be based on 
 
 All three vendors receive meeting audio or text. Before using real client or candidate
 meetings, check the company's rules and each vendor's data retention options. The UI
-already warns about third-party providers (T40).
+does not show a warning yet; the privacy note for users is still to be written
+(`12-security.md`, section 6).
 
 ## 7. What changes in the code
 
-- New adapters behind the existing interfaces (T34): `deepgram` (batch STT),
-  `anthropic` (LLM, including streaming), `openai` (embeddings).
+- Adapters behind the interfaces of T34, all built: `deepgram` (batch STT,
+  `app/providers/deepgram.py`), `anthropic` (LLM, including streaming,
+  `app/providers/anthropic.py`), `openai` (embeddings, `app/providers/openai_embeddings.py`).
+  Streaming STT and text to speech only have fake adapters and no caller yet.
 - Selection stays in `.env`: `PROVIDER_STT_BATCH=deepgram`, `PROVIDER_LLM=anthropic`,
   `PROVIDER_EMBEDDING=openai`, plus the API keys. The default stays `fake`, so tests and
   CI never call paid APIs.
-- A smoke command checks each configured provider with a tiny request.
+- A smoke command checks each configured provider with a tiny request:
+  `cd backend && uv run python -m app.providers.smoke --stt sample.wav --llm --embedding`.
+- A missing key fails fast with a clear error; in production the API refuses to start with
+  `fake` for STT, LLM or embeddings unless `ALLOW_FAKE_PROVIDERS=true` (`13-deployment.md`).
 
 ## 8. Decision needed
 

@@ -4,6 +4,9 @@ Source: the Recapz design prototype, https://claude.ai/artifact/5dS2kuzsPwZsnydb
 (version 1794368866-ade1). The prototype runs on invented data, nothing is saved and
 every AI or Google call is simulated. This document lists what each screen does, the
 states it must handle and the data it needs, so later tasks can be checked against it.
+It describes the prototype, not the build: the prototype navigation, Google Meet and Zoom
+bot, interpreter and calendar are listed here even where the web app only has a
+placeholder or nothing. What is built: `15-status.md`.
 
 ## 1. Product in one paragraph
 

@@ -31,8 +31,10 @@ returns `500 internal_error` without details.
   because those pages load their own scripts.
 - `Strict-Transport-Security: max-age=31536000; includeSubDomains` only when `APP_ENV` is
   not `development`. Serve the API over HTTPS before turning that on for a real domain.
-- The web app (React) is served separately; its own headers (CSP for scripts and styles)
-  are set by whatever serves `frontend/dist` and are not covered here.
+- The web app (React) is served separately. In the production stack the `web` container
+  (nginx) adds its own headers to the HTML (CSP, `nosniff`, frame and referrer rules,
+  `frontend/deploy/security-headers.conf`, see `13-deployment.md` section 5). Any other host
+  that serves `frontend/dist` has to set them itself.
 
 ## 3. Rate limiting
 
@@ -118,7 +120,7 @@ strip query strings at the proxy.
 | CSRF | Header token on all state-changing routes, `SameSite=Lax`, CORS allow list, sweep test | Origin header check |
 | Token leakage | Tokens and session ids stored as hashes, shown once, revocable, 30 or 90 day expiry choice, log test | Scopes per token, secret scanning of logs in production |
 | Brute force | Per-address sign-in limit, 256-bit random tokens and session ids, signed state | Limit on failed MCP token attempts, account lockout alerts |
-| File upload abuse | Extension allow list, size limits, content sniffing for pdf, docx and text, files stored outside the web root, `nosniff` on downloads, upload rate limit | Antivirus scan, request size cap at the proxy, per-organization storage quota |
+| File upload abuse | Extension allow list, size limits, content sniffing for pdf, docx and text (documents; recordings are checked by extension and size, then decoded by ffmpeg), files stored outside the web root, `nosniff` on downloads, upload rate limit, request size cap in the nginx `web` container | Antivirus scan, per-organization storage quota |
 | Prompt injection from documents into Ask | The model gets only passages the asking user may see plus the question, has no tools and cannot change data, so injected text can at most distort that user's own answer; cited labels are checked against the passages; MCP tools are read only | Instruct the model to treat passages as data, test with hostile documents, strip or flag instruction-like text |
 | Brute force on shared deployments | In-process limiter | Shared limiter store (section 3) |
 | Data kept after leaving | Account deletion | Audit log, organization deletion, data export |
@@ -131,5 +133,7 @@ strip query strings at the proxy.
   policy page (the audio retention setting exists, see `RECORDING_RETENTION_DAYS`).
 - Encryption at rest for refresh tokens when calendar sign-in is added (not planned yet); today no
   third-party refresh tokens are stored.
-- Security headers for the web app host, request size cap and TLS at the proxy.
+- TLS in front of the `web` container (a manual step, `13-deployment.md` section 5). The
+  nginx image already sets the HTML security headers and caps the request size
+  (`CLIENT_MAX_BODY_SIZE`).
 - Dependency and image scanning in CI.

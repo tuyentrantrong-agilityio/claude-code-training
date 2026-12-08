@@ -71,7 +71,8 @@ problem at once) when:
 
 - `SECRET_KEY` is empty, shorter than 32 characters, has fewer than 8 distinct characters or
   looks like a placeholder (contains `changeme`, `change-me`, `replace`, `placeholder`,
-  `example`, `dev-only`, `your-secret`), or is the development key;
+  `example`, `dev-only`, `your-secret`, `change_me`, `your_secret`), or is the development
+  key;
 - `DEV_LOGIN_ENABLED=true`;
 - `PROVIDER_STT_BATCH`, `PROVIDER_LLM` or `PROVIDER_EMBEDDING` is `fake` and
   `ALLOW_FAKE_PROVIDERS` is not `true`;

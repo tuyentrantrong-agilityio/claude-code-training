@@ -2,7 +2,8 @@
 
 Run everything with the `run-checks` skill; it needs PostgreSQL for integration tests
 (`docker compose up -d db`). Without it those tests are skipped, which is fine for a
-quick run but not before a pull request.
+quick run but not before a pull request. The skill does not run the Playwright suite or
+coverage; run those as shown under "How to run".
 
 Rules:
 
@@ -54,7 +55,8 @@ host, add it to `BLOCKED_HOSTS`. A test that must exercise a real adapter uses
 
 ## Coverage
 
-Measured on 2026-12-07 with the full suite and a database:
+Measured on 2026-12-07 and measured again with the same result on 2026-12-08 (497 backend
+tests, 168 frontend tests) with the full suite and a database:
 
 | Suite | Measured | Threshold (fails below) |
 | --- | --- | --- |

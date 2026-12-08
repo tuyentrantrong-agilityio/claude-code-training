@@ -1,9 +1,21 @@
 # Recapz data model (T31)
 
-Status: **Proposal** for review. PostgreSQL, one `public` schema for identity and one
-`org_<id>` schema per organization (see `03-architecture.md` section 3). Covers the MVP
-plus the tables the next phases clearly need; tables marked *(later)* are not created in
-the first migration.
+Status: **Implemented** (checked against `backend/app/db/models` and the migrations on
+2026-12-08). PostgreSQL, one `public` schema for identity and one `org_<id>` schema per
+organization (see `03-architecture.md` section 3). Columns and tables marked *(later)* do
+not exist yet.
+
+Migrations (`backend/migrations`, run by `python -m app.db.cli migrate`, which upgrades
+`public` first and then every organization schema):
+
+| Folder | Revision | Adds |
+|---|---|---|
+| `public` | `0001_public_baseline` | extensions (`pgcrypto`, `citext`, `vector`), organizations, users, memberships, invites, sessions |
+| `public` | `0002_api_tokens` | `api_tokens` |
+| `org` | `0001_org_baseline` | meetings, recordings, meeting_participants, transcript_segments, recap_items, follow_ups, jobs, usage_events |
+| `org` | `0002_search_and_ask` | search_chunks, conversations, messages, citations |
+| `org` | `0003_reliability_retention` | `recordings.audio_expired_at`, `recordings.audio_retention_days` |
+| `org` | `0004_documents` | documents, document columns on search_chunks, citations and jobs |
 
 Conventions: `id` is `uuid` (default `gen_random_uuid()`), every table has `created_at`
 and `updated_at` (`timestamptz`), times inside a recording are integer milliseconds from
@@ -122,7 +134,7 @@ through `last_used_at` and `revoked_at`.
 | folder_id | uuid | *(later)* FK folders |
 | deleted_at | timestamptz | soft delete before the cleanup job |
 
-Index: `(status, started_at desc)`, trigram or full-text on `title` for search.
+Index: `(status, started_at desc)`. Title search (`q`) is a case-insensitive substring match without a dedicated index.
 
 ### recordings
 | Column | Type | Notes |
@@ -159,7 +171,7 @@ Index: `(status, started_at desc)`, trigram or full-text on `title` for search.
 | text | text not null | |
 | text_vi | text | *(later)* translation for interpreted meetings |
 
-Index: `(meeting_id, start_ms)`; GIN full-text index on `text` for transcript search.
+Index: `(meeting_id, start_ms)`. Transcript search in the report (`?q=`) is a case-insensitive substring match; the full-text index lives on `search_chunks`, not here.
 
 ### recap_items
 One table for the recap lists that share the same shape.
@@ -203,9 +215,9 @@ Index: `(owner_user_id, state)`.
 | page | integer | document chunks only: page of a PDF, section number for other types |
 | text | text | joined segments with speaker names, or a slice of the document |
 | tsv | tsvector | generated from text |
-| embedding | vector(n) | dimension set by the embedding provider |
+| embedding | vector | no fixed dimension yet (exact cosine scan); the column is set to `vector(n)` once the embedding model is final |
 
-Index: GIN on `tsv`, HNSW on `embedding`. Unique `(meeting_id, seq)` and
+Index: GIN on `tsv`. No HNSW index yet: it needs a fixed dimension (`EMBEDDING_DIMENSIONS`, default 1536) and is a follow-up to T36. Unique `(meeting_id, seq)` and
 `(document_id, seq)`. Check `ck_search_chunks_source`: a row is either a meeting chunk
 (`meeting_id` and the times set, no `document_id`) or a document chunk (`document_id` set,
 no `meeting_id`).
@@ -276,5 +288,6 @@ integrations, shares. They are designed in the task that needs them.
 - `transcript_segments.start_ms <= end_ms`, `at_ms >= 0` (upper bound checked in code
   against `meetings.duration_ms`).
 - `ON DELETE CASCADE` from meetings to every child table.
-- Unique `(meeting_id, seq)` on segments and recap items so a retried stage replaces
-  rows instead of duplicating them (delete then insert in one transaction).
+- Unique `(meeting_id, seq)` on segments and unique `(meeting_id, kind, seq)` on recap
+  items so a retried stage replaces rows instead of duplicating them (delete then insert in
+  one transaction).

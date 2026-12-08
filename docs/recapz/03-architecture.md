@@ -1,20 +1,22 @@
 # Recapz architecture and stack (T03)
 
-Status: **Proposal**, except the stack line marked Decided. Scope: the MVP from
-`02-requirements.md`, with room for the calendar, the notetaker and live features.
+Status: the MVP parts are built as described (checked against the code on 2026-12-08);
+rows marked Proposal below are the parts that are not built yet or still undecided. Scope:
+the MVP from `02-requirements.md`, with room for the calendar, the notetaker and live
+features.
 
 ## 1. Stack
 
 | Layer | Choice | Status |
 |---|---|---|
-| Backend | Python, FastAPI, Pydantic, SQLAlchemy 2, Alembic | Decided (FastAPI); libraries proposed |
-| Frontend | React, Vite, TypeScript, Tailwind CSS, TanStack Query | Decided (React); libraries proposed |
-| Database | PostgreSQL with `pgvector` | Decided (PostgreSQL); pgvector proposed |
-| Jobs | Worker process reading a jobs table in PostgreSQL (`SELECT ... FOR UPDATE SKIP LOCKED`) | Proposal |
-| Files | Local disk in development, S3-compatible storage later, behind one storage interface | Proposal |
-| Streaming to browser | Server-Sent Events (Ask answers, processing status, later live transcript) | Proposal |
+| Backend | Python, FastAPI, Pydantic, SQLAlchemy 2, Alembic | Built |
+| Frontend | React, Vite, TypeScript, Tailwind CSS, React Router; server state through a small `useLoad` hook (`frontend/src/lib/useLoad.ts`), no TanStack Query | Built |
+| Database | PostgreSQL with `pgvector` | Built |
+| Jobs | Worker process reading a jobs table in PostgreSQL (`SELECT ... FOR UPDATE SKIP LOCKED`) | Built |
+| Files | Local disk (`LocalStorage`, `STORAGE_DIR`) behind a `Storage` interface; S3-compatible storage is not built | Built (local only) |
+| Streaming to browser | Server-Sent Events (Ask answers, processing status; live transcript is deferred) | Built |
 | Notetaker (later) | Playwright with Chromium, run by the worker | Proposal |
-| Tooling | uv, ruff, mypy, pytest; eslint, prettier, vitest, Playwright for E2E | Proposal |
+| Tooling | uv, ruff, mypy, pytest; eslint, prettier, vitest, Playwright for E2E | Built |
 
 Why these: the team already knows Python and PostgreSQL, FastAPI gives async I/O and an
 OpenAPI spec for free, and PostgreSQL can hold the jobs, the full-text index and the
@@ -54,7 +56,8 @@ proposed equivalent is **one schema per organization**:
 
 - `public` schema: organizations, users, memberships, invites, sessions (identity only).
 - `org_<id>` schema per organization: meetings, transcripts, recap items, follow-ups,
-  conversations, embeddings, jobs, usage, audit log.
+  conversations, documents, embeddings, jobs, usage. The audit log table is planned and
+  not created yet.
 - Each request resolves the organization from the session and sets `search_path` for
   that transaction; the worker does the same per job.
 - Alembic runs org migrations for every schema.
@@ -95,7 +98,9 @@ upload -> decode -> transcribe -> recap -> index -> ready
 
 ## 6. AI provider comparison (to decide)
 
-The choice is open. Criteria, in order: Vietnamese and English quality, speaker labels,
+The proposed choice is in `09-ai-providers.md`: the Deepgram, Anthropic and OpenAI
+adapters are built and tested against mocked HTTP, but have not been run with real keys,
+and the Vietnamese comparison described below has not been done. Criteria, in order: Vietnamese and English quality, speaker labels,
 streaming support (needed later for live), cost per hour of audio or per token, data
 retention terms, ease of local testing. Facts below are what to verify on each vendor's
 current documentation and pricing page before deciding; no figures are assumed here.
@@ -124,14 +129,18 @@ fallback: it needs a GPU for reasonable speed, which makes deployment harder.
 - Org isolation tests: a user of org A gets 404 for every resource of org B.
 - Headers, rate limits, account deletion and the threat list: `12-security.md`.
 
-## 8. Local development (proposal)
+## 8. Local development
 
 - `docker compose` with PostgreSQL (pgvector image); API, worker and web run locally.
-- Seed script: one organization, one owner, one member invite, two sample meetings.
-- `.env.example` lists every variable; real keys stay out of git.
+- Seed commands: `python -m app.db.cli seed` (one organization and a pending owner invite)
+  and `seed-demo` (demo organization with 4 meetings, 2 documents and fake AI).
+- `.env.example` lists the settings you normally change; the tuning settings (worker, SSE,
+  cleanup, token limits) are in `backend/app/core/settings.py` and `13-deployment.md`. Real
+  keys stay out of git.
 
 ## 9. Open points
 
-1. Provider choice (section 6).
-2. Upload limits and retention (depend on the provider).
-3. Staging host for T38.
+1. Provider choice (section 6): adapters built, real keys not tried yet.
+2. Upload limits and retention: defaults exist (`MAX_UPLOAD_MB=500`,
+   `RECORDING_RETENTION_DAYS=0`, keep forever); the real values depend on the provider.
+3. Staging host for T38: the compose stack is built, no host has run it yet.

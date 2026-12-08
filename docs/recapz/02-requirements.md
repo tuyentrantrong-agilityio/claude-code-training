@@ -7,7 +7,8 @@ product. Items marked **Decided** were confirmed by the owner of this practice o
 ## Scope after wrap-up (Dec 2026)
 
 Feedback from the mentor and supporters narrows the scope. Earlier decisions below are
-kept for history; where this section disagrees with them, this section wins.
+kept for history; where this section disagrees with them, this section wins. What is built
+today and what is not: `15-status.md`.
 
 - **In (now)**: web app on FastAPI and PostgreSQL; Google sign-in, upload, transcript,
   recap, report page, Ask, follow-ups, Home; MCP applied in the practice: Recapz MCP
@@ -22,8 +23,8 @@ kept for history; where this section disagrees with them, this section wins.
   developer account. The bot targets Google Meet only.
 
 Recapz MCP server: read-only tools over meetings, follow-ups, documents and Ask, used
-from Claude Code or Claude Desktop with a personal access token (backlog T24b). Another
-developer builds it in parallel with this practice.
+from Claude Code or Claude Desktop with a personal access token (backlog T24b). Built; see
+`11-mcp.md`.
 
 ### Clients
 
@@ -69,7 +70,7 @@ developer builds it in parallel with this practice.
 | Meetings | Download transcript and recap | MVP |
 | Meetings | Share link with permissions, email recap | Later |
 | Ask | Per-meeting and cross-meeting Q&A, streaming, timestamp citations, chat history | MVP |
-| Ask | Reference documents in Ask | Later |
+| Ask | Reference documents in Ask (private or shared with the organization) | Done (T43) |
 | Follow-ups | To do (Mine/Everyone), done toggle | MVP |
 | Follow-ups | Suggested follow-ups (Acknowledge/Ignore) | Later |
 | Home | Ask bar, Needs you, Recent meetings, first-time empty state | MVP |
@@ -135,14 +136,17 @@ developer builds it in parallel with this practice.
 
 ## 6. Non-functional requirements (Proposal)
 
-- **Privacy**: recordings and transcripts may be sent to third-party AI providers; the
-  UI states this and admins choose providers. Secrets only in the server environment.
+- **Privacy**: recordings and transcripts may be sent to third-party AI providers. The
+  providers are chosen by the server settings (an admin screen for it is Later). A notice in
+  the UI is not built yet (`12-security.md`, section 6). Secrets only in the server
+  environment.
 - **Isolation**: data of one organization is never readable from another; covered by
   tests.
 - **Reliability**: processing runs in background jobs with retries; the UI never blocks
   on a long call.
-- **Supported input**: common audio and video formats (mp3, m4a, wav, mp4, webm).
-  Size and duration limits to be set in T03 after the provider choice.
+- **Supported input**: audio and video files with the extensions `mp3`, `m4a`, `wav`,
+  `mp4`, `webm`, `ogg`, `mov` (up to 500 MB by default); reference documents `txt`, `md`,
+  `pdf`, `docx` (up to 20 MB). Both limits are settings. No duration limit is set.
 - **Languages**: English and Vietnamese meetings; UI in English.
 - **Cost control**: usage of each AI call is recorded from the start, even before
   limits exist.
@@ -156,9 +160,14 @@ developer builds it in parallel with this practice.
 
 ## 8. Open questions
 
-1. Which AI providers (decided after the comparison in `03-architecture.md`).
-2. Maximum upload size and meeting length.
-3. Retention period for recordings and transcripts.
-4. Where the practice runs beyond local development (staging host).
+1. Which AI providers: a proposal exists (`09-ai-providers.md`), adapters are built, the
+   comparison on real recordings is not done.
+2. Maximum upload size and meeting length: size is set (500 MB default, a setting); meeting
+   length is not limited.
+3. Retention period for recordings and transcripts: audio retention is a setting
+   (`RECORDING_RETENTION_DAYS`, default keep forever); transcripts are kept until the
+   meeting is deleted. The value to use is still to be decided.
+4. Where the practice runs beyond local development (staging host): not chosen; the
+   single-host stack is ready (`13-deployment.md`).
 5. Should members see all meetings of the organization, or only meetings they own or
    attended? (MVP proposal: all, see section 5.)
